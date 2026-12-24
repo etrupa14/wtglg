@@ -13,7 +13,7 @@ terraform {
   # backend "s3" {
   #   bucket       = "YOUR-TFSTATE-BUCKET"
   #   key          = "wtglg/terraform.tfstate"
-  #   region       = "ap-southeast-1"
+  #   region       = "ap-northeast-1"
   #   use_lockfile = true
   #   encrypt      = true
   # }

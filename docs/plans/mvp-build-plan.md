@@ -71,7 +71,7 @@ Meta (Facebook, Instagram) and Threads terms forbid automated scraping, and thei
 
 AWS no longer gives new accounts 12 months of free usage. Accounts opened after 15 July 2025 get a **Free plan: up to $200 in credits, valid for 6 months**. Older accounts keep the legacy 12-month free tier. So the setup is built to be cheap once the credits run out:
 
-- **One EC2 instance** in `ap-southeast-1` (Singapore, the closest region to PH), Graviton `t4g.small` (or `t4g.micro` to start), running Docker Compose: Next.js app + Postgres/PostGIS + Caddy (automatic HTTPS). A managed database (RDS) would cost more than the server itself once the credits end; Postgres in a container is fine at this scale.
+- **One EC2 instance** in `ap-northeast-1` (Tokyo — the owner account only allows this region; Singapore would be closest to PH), Graviton `t4g.small` (or `t4g.micro` to start), running Docker Compose: Next.js app + Postgres/PostGIS + Caddy (automatic HTTPS). A managed database (RDS) would cost more than the server itself once the credits end; Postgres in a container is fine at this scale.
 - **S3** for photos, **CloudFront** in front of S3 and the app (CloudFront has an always-free allowance).
 - **SES** for staff login emails.
 - **Nightly `pg_dump` to S3** with a retention rule, plus EBS snapshots.

@@ -10,7 +10,7 @@ On the box (`/opt/wtglg`): `compose.prod.yaml`, `Caddyfile`, `deploy.sh`, `backu
 
 ## First-time setup
 
-1. **AWS account**: create it, note the free-plan credit expiry. Do the work in `ap-southeast-1`.
+1. **AWS account**: create it, note the free-plan credit expiry. Do the work in `ap-northeast-1`.
 2. **Terraform**: `infra/README.md` apply steps. Keep the outputs handy.
 3. **DNS**: A record `<domain>` -> `elastic_ip`. Add the SES records from `ses_verification_txt` and `ses_dkim_cnames`.
    Also add SPF (`v=spf1 include:amazonses.com ~all`) and a DMARC TXT (`_dmarc`, e.g. `v=DMARC1; p=none`).
@@ -19,7 +19,7 @@ On the box (`/opt/wtglg`): `compose.prod.yaml`, `Caddyfile`, `deploy.sh`, `backu
    Create SMTP credentials (SES console > SMTP settings > Create SMTP credentials). Use the SMTP username/password in `.env`.
 5. **GitHub** (repo `etrupa14/wtglg`):
    - Settings > Environments > New `production`: add yourself as required reviewer, restrict to branch `main`.
-   - Settings > Secrets and variables > Actions > Variables: `AWS_DEPLOY_ROLE_ARN`, `AWS_REGION` (`ap-southeast-1`), `EC2_INSTANCE_ID`.
+   - Settings > Secrets and variables > Actions > Variables: `AWS_DEPLOY_ROLE_ARN`, `AWS_REGION` (`ap-northeast-1`), `EC2_INSTANCE_ID`.
      If the repo is private, also `BUILD_RUNNER=ubuntu-latest` (QEMU build, slower).
    - Branch protection on `main`: require the `CI` checks.
    - Packages: after the first build, either make the two GHCR packages public (images hold no secrets; simplest), or

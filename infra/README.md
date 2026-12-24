@@ -1,6 +1,6 @@
 # infra: AWS for wtglg (Terraform)
 
-One `t4g.small` (Graviton, 2 GB) in `ap-southeast-1` running Docker Compose (web + PostGIS + Caddy), plus:
+One `t4g.small` (Graviton, 2 GB) in `ap-northeast-1` running Docker Compose (web + PostGIS + Caddy), plus:
 S3 photos bucket behind CloudFront (OAC, only `public/*` readable), S3 backups bucket (expiring), SES domain identity,
 GitHub OIDC deploy role (SSM only, no SSH, no long-lived keys), and an AWS Budgets alarm at $1 and $10.
 
@@ -29,7 +29,7 @@ Notes:
 ## Rough monthly cost after credits run out
 
 Assumptions: 1 instance running 24/7, ~30 GB gp3, 1 Elastic IP, low traffic (a few thousand visits/month, some GB of photos),
-SES at hobby volume. Ranges only; check the AWS Pricing Calculator for ap-southeast-1 before relying on them.
+SES at hobby volume. Ranges only; check the AWS Pricing Calculator for ap-northeast-1 before relying on them.
 
 | Item | Rough range (USD/month) |
 | --- | --- |

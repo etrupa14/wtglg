@@ -6,7 +6,7 @@ exec > >(tee -a /var/log/wtglg-bootstrap.log) 2>&1
 
 COMPOSE_VERSION="${COMPOSE_VERSION:-v2.39.1}"
 BACKUP_BUCKET="${BACKUP_BUCKET:-}"
-AWS_REGION="${AWS_REGION:-ap-southeast-1}"
+AWS_REGION="${AWS_REGION:-ap-northeast-1}"
 
 # --- Docker + compose plugin ---
 dnf install -y docker

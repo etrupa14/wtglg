@@ -5,7 +5,7 @@
 # One-time setup (see deploy/README.md and infra/README.md):
 #   Repository variables (Settings > Secrets and variables > Actions > Variables):
 #     AWS_DEPLOY_ROLE_ARN   terraform output github_deploy_role_arn
-#     AWS_REGION            ap-southeast-1
+#     AWS_REGION            ap-northeast-1
 #     EC2_INSTANCE_ID       terraform output instance_id
 #     BUILD_RUNNER          optional. Default "ubuntu-24.04-arm" (native arm64, free for PUBLIC repos).
 #                           For a PRIVATE repo set it to "ubuntu-latest": the build then runs arm64 under

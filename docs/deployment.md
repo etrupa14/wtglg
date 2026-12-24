@@ -28,7 +28,7 @@ approval in the GitHub `production` environment → assumes the AWS deploy role 
 copies the `deploy/` files to `/opt/wtglg` and runs `deploy.sh` → pull images, start `db`, run migrations,
 `up -d`, health check `/api/health` through Caddy. Rollback = run `deploy.sh` with an older `sha-` tag.
 
-**Region:** `ap-southeast-1` (Singapore), the closest AWS region to users in the Philippines — decided 2026-12-25.
+**Region:** `ap-northeast-1` (Tokyo) — decided 2026-12-25. Singapore (`ap-southeast-1`) is closer to the Philippines, but the owner's AWS account (new AWS experience) sits in an organization whose policy only allows Tokyo; EC2 and SSM calls in Singapore and US East are denied. Pages from Tokyo are slightly slower for PH visitors; photos come through CloudFront's edge locations, so they aren't affected. Revisit if the account restriction is lifted.
 The owner's AWS CLI profile `wtggrlg` uses the same region. Keep it consistent in `terraform.tfvars` (`region`), the
 GitHub variable `AWS_REGION`, and `S3_REGION` / `SMTP_HOST` in the server `.env`. (The AWS Agent Toolkit itself
 runs in `us-east-1`; that is only where the toolkit service lives, not where the app runs.)
@@ -44,7 +44,7 @@ Work through these in order. Steps marked **(planned)** depend on decisions not 
    - Decide the region (see above).
 2. **Terraform** (`infra/`, see `infra/README.md`)
    - `cp terraform.tfvars.example terraform.tfvars`; set `domain = "wtggrlg.com"`, `alert_email`, and `region` if not
-     Singapore. Check `github_repo` matches the GitHub `owner/repo` that will deploy.
+     Tokyo. Check `github_repo` matches the GitHub `owner/repo` that will deploy.
    - If the account already has a GitHub OIDC provider, set `create_github_oidc_provider = false`.
    - `terraform init`, `terraform plan -out=tfplan`, read the plan, `terraform apply tfplan`, then `terraform output`.
    - State is local by default (git-ignored). Back up `terraform.tfstate`, or enable the S3 backend in `versions.tf`.

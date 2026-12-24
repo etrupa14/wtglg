@@ -46,12 +46,12 @@ Copy `web/.env.example` to `web/.env`. The defaults work with `compose.yaml` as 
 | `BETTER_AUTH_SECRET` | Signs staff session cookies. Generate with `openssl rand -base64 32` | A dev-only placeholder | A fresh random secret. Changing it signs everyone out |
 | `BETTER_AUTH_URL` | Base URL better-auth uses for callbacks | `http://localhost:3000` | Same as `APP_URL` |
 | `ADMIN_EMAIL` | Bootstrap: this address becomes the first admin on first sign-in, but only while no admin exists | `admin@example.com` | The owner's address |
-| `SMTP_HOST` | SMTP server | `localhost` (Mailpit) | Amazon SES SMTP endpoint for the region, e.g. `email-smtp.ap-southeast-1.amazonaws.com` |
+| `SMTP_HOST` | SMTP server | `localhost` (Mailpit) | Amazon SES SMTP endpoint for the region, e.g. `email-smtp.ap-northeast-1.amazonaws.com` |
 | `SMTP_PORT` | SMTP port. 465 = TLS; anything else upgrades with STARTTLS when offered | `1025` | `587` |
 | `SMTP_USER` / `SMTP_PASSWORD` | SMTP credentials; leave `SMTP_USER` empty for no auth | empty | SES SMTP credentials (not plain IAM keys) |
 | `MAIL_FROM` | Sender address | `"wtglg <no-reply@example.com>"` | An address on the SES-verified domain |
 | `S3_ENDPOINT` | Custom S3 endpoint. Set only for S3Mock | `http://localhost:9090` | Unset (real S3) |
-| `S3_REGION` | Bucket region | `ap-southeast-1` | The Terraform region |
+| `S3_REGION` | Bucket region | `ap-northeast-1` | The Terraform region |
 | `S3_BUCKET` | Photo bucket | `wtglg-photos` | Terraform output `photos_bucket` |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | Static keys. Only for S3Mock | `local` / `local` | Unset: the EC2 instance role provides credentials |
 | `S3_FORCE_PATH_STYLE` | Path-style bucket URLs (needed by S3Mock) | `true` | Unset |

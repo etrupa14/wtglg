@@ -31,7 +31,7 @@ function client(): S3Client {
   const accessKeyId = process.env.S3_ACCESS_KEY_ID;
   const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY;
   globalForS3.s3 = new S3Client({
-    region: process.env.S3_REGION || "ap-southeast-1",
+    region: process.env.S3_REGION || "ap-northeast-1",
     ...(endpoint ? { endpoint } : {}),
     forcePathStyle: process.env.S3_FORCE_PATH_STYLE === "true",
     ...(accessKeyId && secretAccessKey ? { credentials: { accessKeyId, secretAccessKey } } : {}),

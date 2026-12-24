@@ -1,7 +1,7 @@
 variable "region" {
-  description = "AWS region. Singapore is the closest to the Philippines."
+  description = "AWS region. Tokyo: the owner account (new AWS experience) only allows ap-northeast-1; Singapore is blocked by its organization policy."
   type        = string
-  default     = "ap-southeast-1"
+  default     = "ap-northeast-1"
 }
 
 variable "domain" {
