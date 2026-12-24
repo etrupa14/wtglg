@@ -1,0 +1,43 @@
+# Cities (destinations) — data flow
+
+## 1. Admin creates or edits a destination
+
+```mermaid
+sequenceDiagram
+  actor A as Admin
+  participant F as DestinationForm
+  participant Act as createDestination / updateDestination
+  participant DB as Postgres
+  A->>F: slug, name, kind, province, island group, lat, lng, tagline, active, sort order
+  F->>Act: FormData (server action)
+  Act->>Act: requireCan("destination.manage") -> 404 for non-admins
+  Act->>Act: destinationSchema.safeParse -> field errors back to the form
+  Act->>DB: BEGIN; INSERT (or SELECT ... FOR UPDATE + UPDATE); writeAudit destination.create/update (before, after); COMMIT
+  alt unique violation on slug
+    Act-->>F: "That slug is already used by another destination."
+  end
+  Act->>Act: revalidatePath("/admin/destinations")
+  Act-->>F: { ok, message }
+```
+
+What it does **not** do: call `revalidatePublicData` / expire the `places` or `destination:<slug>` cache tags. Public pages pick up the change only when their `cacheLife("minutes")` entry goes stale (see [discovery](../discovery/business-rules.md)). Category actions likewise only revalidate `/admin/categories`; the public `listCategories` cache (`cacheLife("hours")`, tag `categories`) is never expired explicitly.
+
+## 2. How a destination becomes visible
+
+```mermaid
+sequenceDiagram
+  participant Admin
+  participant Mod as Staff (place service)
+  participant DB as Postgres
+  participant Pub as listDestinations / getDestination
+  Admin->>DB: is_active = true
+  Mod->>DB: approve first place in the destination (revalidates "places" + "destination:<slug>")
+  Pub->>DB: WHERE is_active AND (select count approved places) > 0
+  Pub-->>Pub: appears in picker, /<slug> renders, place pages render
+```
+
+Both conditions are needed: an active destination with no approved places is invisible (404 at `/<slug>`); approved places in an inactive destination are invisible too.
+
+## 3. Seed
+
+`npm run db:seed` upserts the 12 sample destinations by slug and **overwrites** `name`, `kind`, `province`, `island_group`, `center`, `tagline`, `is_active` and `sort_order` with the sample values on every run. Sample: Siargao, El Nido, Cebu City, Baguio, Manila, Makati, Taguig (BGC) active; Coron, Boracay, Bohol, La Union, Dumaguete inactive (no sample places).

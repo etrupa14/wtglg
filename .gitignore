@@ -4,3 +4,12 @@ node_modules/
 .env.*
 !.env.example
 .stories/
+
+# Local secrets and machine settings — never commit
+.aws/
+*.pem
+*.key
+.claude/settings.local.json
+.mcp.json
+infra/*.tfvars
+!infra/terraform.tfvars.example

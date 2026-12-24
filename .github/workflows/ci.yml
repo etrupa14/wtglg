@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Web — lint, types, tests, build, e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    services:
+      db:
+        image: imresamu/postgis:17-3.5
+        env:
+          POSTGRES_USER: wtglg
+          POSTGRES_PASSWORD: wtglg
+          POSTGRES_DB: wtglg
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U wtglg -d wtglg"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+      # S3-compatible stand-in and SMTP catcher, as in the local compose.yaml.
+      storage:
+        image: adobe/s3mock:latest
+        env:
+          COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: wtglg-photos
+        ports: ["9090:9090"]
+      mail:
+        image: axllent/mailpit:latest
+        ports: ["1025:1025"]
+    env:
+      DATABASE_URL: postgres://wtglg:wtglg@localhost:5432/wtglg
+      # Dummy, CI-only, non-secret values so the app boots as it does locally.
+      APP_URL: http://localhost:3000
+      BETTER_AUTH_URL: http://localhost:3000
+      BETTER_AUTH_SECRET: ci-only-secret-ci-only-secret-ci-only
+      ADMIN_EMAIL: admin@example.com
+      SMTP_HOST: localhost
+      SMTP_PORT: "1025"
+      MAIL_FROM: "wtglg CI <no-reply@example.com>"
+      S3_ENDPOINT: http://localhost:9090
+      S3_REGION: ap-southeast-1
+      S3_BUCKET: wtglg-photos
+      S3_ACCESS_KEY_ID: local
+      S3_SECRET_ACCESS_KEY: local
+      S3_FORCE_PATH_STYLE: "true"
+      PHOTO_PUBLIC_BASE_URL: http://localhost:9090/wtglg-photos
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      # Integration tests need the tables, so migrate first.
+      - name: Apply migrations
+        run: npm run db:migrate
+      - run: npm test
+      - name: Seed sample data
+        run: npm run db:seed
+      - run: npm run build
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - name: Health check against the built app
+        run: |
+          npm run start -- -p 3300 &
+          for i in $(seq 1 30); do curl -sf http://localhost:3300/api/health && exit 0; sleep 1; done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: web/playwright-report
+          retention-days: 7
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      # Build-only check of the Dockerfile. Publishing the arm64 images happens in deploy.yml.
+      - uses: docker/build-push-action@v6
+        with:
+          context: web
+          target: runner
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

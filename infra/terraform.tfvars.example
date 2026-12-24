@@ -1,0 +1,4 @@
+domain      = "wtglg.example.com"
+alert_email = "you@example.com"
+# instance_type = "t4g.small"
+# create_github_oidc_provider = false   # if this AWS account already has the GitHub OIDC provider
