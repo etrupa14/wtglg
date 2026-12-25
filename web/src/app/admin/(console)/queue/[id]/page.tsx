@@ -17,7 +17,7 @@ import {
 } from "@/lib/submissions";
 import { ApproveEditForm, ApproveNewPlaceForm, ApproveReportForm, MergeForm, RejectForm, type EditRow } from "../_components/Decisions";
 import { PLATFORM_LABEL } from "@/lib/imports/client";
-import { FIELD_LABEL, KIND_SINGULAR, REPORT_REASON_LABEL, age, isWebUrl, sourceBadge, str, titleOf } from "../_lib/format";
+import { FIELD_LABEL, KIND_SINGULAR, RELATIONSHIP_LABEL, REPORT_REASON_LABEL, age, isWebUrl, sourceBadge, str, titleOf } from "../_lib/format";
 
 export const metadata: Metadata = { title: "Review" };
 
@@ -33,7 +33,7 @@ export default async function SubmissionPage({ params }: PageProps<"/admin/queue
     if (err instanceof SubmissionNotFoundError || err instanceof SubmissionForbiddenError) notFound();
     throw err;
   }
-  const { item, candidates, place, categories } = detail;
+  const { item, candidates, place, categories, photos } = detail;
   const kind = item.kind as QueueKind;
   const pending = item.status === "pending";
   const categoryOptions = categories.map((c) => ({ value: c.id, label: c.name }));
@@ -82,7 +82,7 @@ export default async function SubmissionPage({ params }: PageProps<"/admin/queue
         <div className="sq-col">
           {kind === "new_place" && <NewPlaceSummary payload={item.payload as unknown as NewPlacePayload} categoryName={categories.find((c) => c.id === item.payload.categoryId)?.name} />}
           {kind === "edit" && <EditSummary payload={item.payload as unknown as EditPayload} place={place} />}
-          {kind === "report" && <ReportSummary payload={item.payload as unknown as ReportPayload} place={item.place ? { ...item.place, destinationSlug: item.destinationSlug } : null} />}
+          {kind === "report" && <ReportSummary payload={item.payload as unknown as ReportPayload} place={item.place ? { ...item.place, destinationSlug: item.destinationSlug } : null} photoCount={photos.filter((p) => p.requested).length} />}
 
           {kind === "new_place" && (
             <section className="admin-card" aria-labelledby="dups">
@@ -119,7 +119,7 @@ export default async function SubmissionPage({ params }: PageProps<"/admin/queue
               <h2 className="admin-h2" id="approve">{kind === "report" ? "Handle" : "Approve"}</h2>
               {kind === "new_place" && <NewPlaceApprove id={item.id} kind={kind} payload={item.payload as unknown as NewPlacePayload} categories={categoryOptions} />}
               {kind === "edit" && <EditApprove id={item.id} kind={kind} payload={item.payload as unknown as EditPayload} />}
-              {kind === "report" && <ApproveReportForm id={item.id} kind={kind} canHide={place?.status === "approved"} />}
+              {kind === "report" && <ApproveReportForm id={item.id} kind={kind} canHide={place?.status === "approved"} reason={str(item.payload.reason)} photos={photos} />}
             </section>
             <section className="admin-card" aria-labelledby="reject">
               <h2 className="admin-h2" id="reject">{kind === "report" ? "Dismiss" : "Reject"}</h2>
@@ -199,17 +199,31 @@ function EditSummary({ payload, place }: { payload: EditPayload; place: Submissi
   );
 }
 
-function ReportSummary({ payload, place }: { payload: ReportPayload; place: { name: string; slug: string; status: string; destinationSlug: string | null } | null }) {
+function ReportSummary({ payload, place, photoCount }: { payload: ReportPayload; place: { name: string; slug: string; status: string; destinationSlug: string | null } | null; photoCount: number }) {
+  const r = payload.requester;
   return (
     <section className="admin-card">
-      <h2 className="admin-h2">Report</h2>
+      <h2 className="admin-h2">{r ? "Removal request" : "Report"}</h2>
       <dl className="sq-dl">
         <Row label="Problem">{REPORT_REASON_LABEL[payload.reason] ?? payload.reason}</Row>
+        {r && (
+          <>
+            <Row label="From">{r.name ?? "Name deleted"} ({RELATIONSHIP_LABEL[r.relationship] ?? r.relationship})</Row>
+            <Row label="Email">{r.email ? <a className="admin-link" href={`mailto:${r.email}`}>{r.email}</a> : "Deleted after the retention period"}</Row>
+          </>
+        )}
+        {payload.reason === "photo_removal" && <Row label="Photos">{payload.photos === "all" ? "All photos of the place" : `${photoCount} named (ticked on the right)`}</Row>}
         {payload.note && <Row label="Details">{payload.note}</Row>}
         <Row label="Place">{place ? (
           <>{place.destinationSlug ? <Link className="admin-link" href={`/${place.destinationSlug}/${place.slug}`} target="_blank">{place.name}</Link> : place.name} ({place.status})</>
         ) : "Deleted"}</Row>
       </dl>
+      {r && (
+        <p className="help">
+          Not verified. The email is only for checking and replying: don&apos;t use it for anything else. For an unlisting, a reply from
+          the business&apos;s own email, page or phone is good enough. When unsure, take it down first and check after.
+        </p>
+      )}
     </section>
   );
 }

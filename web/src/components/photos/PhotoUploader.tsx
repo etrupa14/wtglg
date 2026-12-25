@@ -1,16 +1,17 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { AlertCircle, Camera, Check, ImagePlus, Loader2 } from "lucide-react";
 import "@/styles/photos.css";
-import { photoErrorMessage } from "./messages";
-import { MAX_UPLOAD_BYTES, PREPARE_MESSAGES, PrepareError, prepareImage, putWithProgress, type PreparedImage } from "./prepare-image";
+import "@/styles/forms.css";
+import { MAX_UPLOAD_BYTES, PREPARE_MESSAGES, PrepareError, prepareImage, type PreparedImage } from "./prepare-image";
 import type { PhotoUploadActions } from "./types";
+import { runUpload, type UploadStage } from "./upload-pipeline";
 
 type Phase = "idle" | "preparing" | "ready" | "uploading" | "done";
-type Stage = "requesting" | "uploading" | "confirming";
 
-const STAGE_TEXT: Record<Stage, string> = {
+const STAGE_TEXT: Record<UploadStage, string> = {
   requesting: "Getting ready…",
   uploading: "Uploading…",
   confirming: "Finishing up…",
@@ -26,6 +27,7 @@ export function PhotoUploader({
   actions,
   showCredit = false,
   successMessage = "Thanks — it'll appear after review.",
+  rightsLabel = "I took this photo, or I have the owner's permission to share it",
   onDone,
 }: {
   placeId: string;
@@ -33,6 +35,8 @@ export function PhotoUploader({
   /** Staff can say who took the photo; visitors can't. */
   showCredit?: boolean;
   successMessage?: string;
+  /** The rights checkbox wording (a business confirms it owns the photos). */
+  rightsLabel?: string;
   /** Called after a successful upload (staff pages refresh their grid). */
   onDone?: () => void;
 }) {
@@ -45,7 +49,7 @@ export function PhotoUploader({
   const uploadedRef = useRef<string | null>(null);
 
   const [phase, setPhase] = useState<Phase>("idle");
-  const [stage, setStage] = useState<Stage>("requesting");
+  const [stage, setStage] = useState<UploadStage>("requesting");
   const [prepared, setPrepared] = useState<PreparedImage | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [caption, setCaption] = useState("");
@@ -53,6 +57,7 @@ export function PhotoUploader({
   const [rights, setRights] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
 
   useEffect(() => () => abortRef.current?.(), []);
   useEffect(() => {
@@ -100,64 +105,35 @@ export function PhotoUploader({
     setError(null);
     setPhase("uploading");
     setProgress(0);
-    try {
-      let photoId = uploadedRef.current;
-      if (!photoId) {
-        setStage("requesting");
-        const req = await actions.requestUpload({
-          placeId,
-          contentType: prepared.contentType,
-          sizeBytes: prepared.blob.size,
-          caption: caption.trim() || undefined,
-          credit: showCredit ? credit.trim() || undefined : undefined,
-          rightsConfirmed: rights,
-        });
-        if (!req.ok) {
-          setError(photoErrorMessage(req.code));
-          setPhase("ready");
-          return;
-        }
-        setStage("uploading");
-        try {
-          await putWithProgress({
-            url: req.uploadUrl,
-            headers: req.headers,
-            blob: prepared.blob,
-            onProgress: setProgress,
-            onStart: (abort) => (abortRef.current = abort),
-          });
-        } catch {
-          setError("The upload didn't go through. Check your connection and try again.");
-          setPhase("ready");
-          return;
-        } finally {
-          abortRef.current = null;
-        }
-        photoId = req.photoId;
-        uploadedRef.current = photoId;
-      }
-      setStage("confirming");
-      setProgress(1);
-      const done = await actions.confirmUpload(photoId);
-      if (!done.ok) {
-        // Upload invalid/missing: the stored copy is unusable, so a retry must start from a fresh request.
-        if (done.code !== "unexpected" && done.code !== "rate_limited") uploadedRef.current = null;
-        setError(photoErrorMessage(done.code));
-        setPhase("ready");
-        return;
-      }
-      setPhase("done");
-      onDone?.();
-    } catch {
-      setError(photoErrorMessage("unexpected"));
+    const outcome = await runUpload({
+      actions,
+      fields: {
+        placeId,
+        caption: caption.trim() || undefined,
+        credit: showCredit ? credit.trim() || undefined : undefined,
+        rightsConfirmed: rights,
+      },
+      prepared,
+      resumeId: uploadedRef.current,
+      onStage: setStage,
+      onProgress: setProgress,
+      onAbortable: (abort) => (abortRef.current = abort),
+    });
+    if (!outcome.ok) {
+      uploadedRef.current = outcome.resumeId;
+      setError(outcome.message);
       setPhase("ready");
+      return;
     }
+    uploadedRef.current = outcome.photoId;
+    setPhase("done");
+    onDone?.();
   }
 
   if (phase === "done") {
     return (
-      <div className="pu pu-done" role="status">
-        <p className="pu-thanks"><Check aria-hidden /> {successMessage}</p>
+      <div className="fm-done" role="status">
+        <p className="fm-done-title"><Check aria-hidden /> {successMessage}</p>
         <button type="button" className="btn btn-secondary btn-sm" onClick={reset}>Add another photo</button>
       </div>
     );
@@ -167,61 +143,77 @@ export function PhotoUploader({
   const fieldId = (name: string) => `${id}-${name}`;
 
   return (
-    <form className="pu" onSubmit={submit} noValidate>
+    <form className="fm" onSubmit={submit} noValidate>
       <input ref={pickRef} type="file" hidden accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" onChange={(e) => { void onPick(e.target.files?.[0]); e.target.value = ""; }} />
       <input ref={cameraRef} type="file" hidden accept="image/*" capture="environment" onChange={(e) => { void onPick(e.target.files?.[0]); e.target.value = ""; }} />
 
       {previewUrl ? (
-        <div className="pu-preview">
+        <div className="fm-preview">
           {/* eslint-disable-next-line @next/next/no-img-element -- local blob: preview, next/image can't optimise it */}
           <img src={previewUrl} alt="Preview of the photo you chose" />
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => pickRef.current?.click()} disabled={busy}>Choose a different photo</button>
         </div>
       ) : (
-        <div className="pu-pick">
-          <button type="button" className="btn btn-secondary" onClick={() => pickRef.current?.click()} disabled={phase === "preparing"}>
-            <ImagePlus aria-hidden /> Choose a photo
-          </button>
-          <button type="button" className="btn btn-secondary pu-camera" onClick={() => cameraRef.current?.click()} disabled={phase === "preparing"}>
-            <Camera aria-hidden /> Take a photo
-          </button>
-          <p className="help">JPEG, PNG or WebP. We shrink it before sending to save your data.</p>
+        <div
+          className="fm-drop"
+          data-over={dragOver || undefined}
+          onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => { e.preventDefault(); setDragOver(false); void onPick(e.dataTransfer.files?.[0]); }}
+        >
+          <span className="fm-drop-icon"><ImagePlus aria-hidden /></span>
+          <div className="fm-drop-actions">
+            <button type="button" className="btn btn-secondary" onClick={() => pickRef.current?.click()} disabled={phase === "preparing"}>
+              <ImagePlus aria-hidden /> Choose a photo
+            </button>
+            <button type="button" className="btn btn-secondary fm-camera" onClick={() => cameraRef.current?.click()} disabled={phase === "preparing"}>
+              <Camera aria-hidden /> Take a photo
+            </button>
+          </div>
+          <p className="help">Drop one here, or choose. JPEG, PNG or WebP; we shrink it to save your data.</p>
         </div>
       )}
 
       {phase === "preparing" && (
-        <p className="pu-status" role="status"><Loader2 className="pu-spin" aria-hidden /> Preparing your photo…</p>
+        <p className="fm-status" role="status"><Loader2 className="fm-spin" aria-hidden /> Preparing your photo…</p>
       )}
 
       {prepared && (
         <>
-          <button type="button" className="pu-change" onClick={() => pickRef.current?.click()} disabled={busy}>Choose a different photo</button>
-
-          <div className="field">
-            <label className="field-label" htmlFor={fieldId("caption")}>Caption <span className="pu-opt">(optional)</span></label>
-            <input id={fieldId("caption")} className="input" maxLength={300} value={caption} onChange={(e) => setCaption(e.target.value)} disabled={busy} placeholder="What is it? When did you go?" />
+          <div className="fm-field">
+            <div className="fm-label-row">
+              <label className="fm-label" htmlFor={fieldId("caption")}>Caption <span className="fm-optional">Optional</span></label>
+              <span className="fm-counter">{caption.length} / 300</span>
+            </div>
+            <input id={fieldId("caption")} className="input fm-input" maxLength={300} value={caption} onChange={(e) => setCaption(e.target.value)} disabled={busy} placeholder="What is it? When did you go?" />
           </div>
 
           {showCredit && (
-            <div className="field">
-              <label className="field-label" htmlFor={fieldId("credit")}>Credit <span className="pu-opt">(optional)</span></label>
-              <input id={fieldId("credit")} className="input" maxLength={200} value={credit} onChange={(e) => setCredit(e.target.value)} disabled={busy} placeholder="Photographer or source" />
+            <div className="fm-field">
+              <label className="fm-label" htmlFor={fieldId("credit")}>Credit <span className="fm-optional">Optional</span></label>
+              <input id={fieldId("credit")} className="input fm-input" maxLength={200} value={credit} onChange={(e) => setCredit(e.target.value)} disabled={busy} placeholder="Photographer or source" />
             </div>
           )}
 
-          <label className="check pu-rights">
+          <label className="fm-pick fm-pick-box fm-pick-rights">
             <input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} disabled={busy} />
-            <span>I took this photo, or I have the owner&apos;s permission to share it</span>
+            <span className="fm-pick-text"><span className="fm-pick-title">{rightsLabel}</span></span>
+            <span className="fm-pick-tick" aria-hidden><Check /></span>
           </label>
+          <p className="help fm-fine">
+            We show it with the place and resize or crop it to fit; it stays yours, and you can ask us to take it down any time.
+            Don&apos;t upload photos where people can be recognised without their OK. <Link href="/terms#your-content">Terms</Link> · <Link href="/privacy#photos">Privacy</Link>
+          </p>
 
           {busy && (
-            <div className="pu-progress">
+            <div className="fm-progress">
               <progress max={1} value={stage === "uploading" ? progress : undefined} aria-label="Upload progress" />
               <p className="help" role="status">{STAGE_TEXT[stage]}{stage === "uploading" ? ` ${Math.round(progress * 100)}%` : ""}</p>
             </div>
           )}
 
-          <button type="submit" className="btn btn-plan pu-submit" disabled={!rights || busy}>
-            {busy ? <><Loader2 className="pu-spin" aria-hidden /> {STAGE_TEXT[stage]}</> : "Upload photo"}
+          <button type="submit" className="btn btn-plan" disabled={!rights || busy}>
+            {busy ? <><Loader2 className="fm-spin" aria-hidden /> {STAGE_TEXT[stage]}</> : "Upload photo"}
           </button>
         </>
       )}

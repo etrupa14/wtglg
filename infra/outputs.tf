@@ -1,16 +1,21 @@
-output "instance_id" {
-  description = "EC2 instance id -> GitHub variable EC2_INSTANCE_ID."
-  value       = aws_instance.web.id
+output "instance_name" {
+  description = "Lightsail instance name (shell: Lightsail console > Instances > wtglg-web > Connect)."
+  value       = aws_lightsail_instance.web.name
 }
 
-output "elastic_ip" {
+output "static_ip" {
   description = "Point the A record for the site domain here."
-  value       = aws_eip.web.public_ip
+  value       = aws_lightsail_static_ip.web.ip_address
 }
 
 output "cloudfront_domain" {
   description = "CloudFront domain for processed photos."
   value       = aws_cloudfront_distribution.photos.domain_name
+}
+
+output "cloudfront_distribution_id" {
+  description = "Value for CLOUDFRONT_DISTRIBUTION_ID (the app invalidates removed photos)."
+  value       = aws_cloudfront_distribution.photos.id
 }
 
 output "photo_public_base_url" {
@@ -27,13 +32,14 @@ output "backups_bucket" {
   value = aws_s3_bucket.backups.bucket
 }
 
-output "github_deploy_role_arn" {
-  description = "-> GitHub variable AWS_DEPLOY_ROLE_ARN."
-  value       = aws_iam_role.github_deploy.arn
+output "server_iam_user" {
+  description = "IAM user for the server's S3 access. Create ONE access key for it in the IAM console and put it in the server .env as S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY (never in Terraform)."
+  value       = aws_iam_user.server.name
 }
 
-output "instance_role_arn" {
-  value = aws_iam_role.instance.arn
+output "free_plan_reminder" {
+  description = "Do not forget."
+  value       = "AWS Free plan credits expire ${var.free_plan_credits_expire_on}. Upgrade the account to a paid plan before then (Billing console > Free plan), or the account is suspended and the site goes down."
 }
 
 output "ses_verification_txt" {

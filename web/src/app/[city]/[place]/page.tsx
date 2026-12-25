@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { ArrowLeft, Clock, Gem, Lightbulb, MapPin, Users } from "lucide-react";
 import { AddPhoto } from "./AddPhoto";
+import { PlaceTags, PriceMark, VerifiedBadge } from "@/components/PlaceTags";
 import { PhotoView } from "@/components/PhotoView";
 import { PlaceActions } from "@/components/PlaceActions";
 import { SuggestEditLink } from "@/components/SuggestEditLink";
@@ -22,7 +23,15 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: PageProps<"/[city]/[place]">): Promise<Metadata> {
   const { city, place: slug } = await params;
   const place = await getPlace(city, slug);
-  return place ? { title: place.name, description: place.description } : {};
+  if (!place) return {};
+  // The main photo (photos come cover first) is the share image; absolute URLs only, so a relative key never leaks into a tag.
+  const image = place.photos[0]?.src;
+  const images = image && /^https?:\/\//.test(image) ? [{ url: image, alt: place.name }] : undefined;
+  return {
+    title: place.name,
+    description: place.description,
+    ...(images ? { openGraph: { title: place.name, description: place.description, images }, twitter: { card: "summary_large_image" as const, images } } : {}),
+  };
 }
 
 export default async function PlacePage({ params }: PageProps<"/[city]/[place]">) {
@@ -61,13 +70,27 @@ export default async function PlacePage({ params }: PageProps<"/[city]/[place]">
           ))}
         </div>
 
+        {place.photos.length > 0 && (
+          <p className="photo-rights">
+            Photos are shared by visitors, staff and owners. We don&apos;t own them: they belong to their photographers. Is one of them yours?{" "}
+            <Link href={`/suggest/edit?${new URLSearchParams({ place: `${destination.slug}/${place.slug}`, reason: "photo_removal" })}#report`}>Request removal</Link>
+          </p>
+        )}
+
         <AddPhoto placeId={place.id} placeName={place.name} />
 
         <div className="place-text">
           <h1 className="place-title">{place.name}</h1>
-          <p className="place-line">{[placeCategoryName(place), [place.area, destination.name].filter(Boolean).join(", ")].join(" · ")}</p>
+          <p className="place-line">
+            {placeCategoryName(place)}
+            <PriceMark labels={place.labels} />
+            {" · "}
+            {[place.area, destination.name].filter(Boolean).join(", ")}
+          </p>
+          {place.verifiedAt && <VerifiedBadge at={place.verifiedAt} />}
           {place.tags.includes("gem") && <p className="row-tag"><Gem aria-hidden />Hidden gem</p>}
           {place.tags.includes("community") && <p className="row-tag" style={{ color: "var(--blue)" }}><Users aria-hidden />Community pick</p>}
+          <PlaceTags labels={place.labels} />
 
           <p className="place-desc">{place.description}</p>
 
@@ -79,6 +102,10 @@ export default async function PlacePage({ params }: PageProps<"/[city]/[place]">
 
           <p className="place-suggest">
             <SuggestEditLink destinationSlug={destination.slug} slug={place.slug} />
+          </p>
+          <p className="place-disclaimer">
+            wtggrlg isn&apos;t affiliated with {place.name}. Details come from public information and visitors; check with the place before you go.{" "}
+            <Link href={`/suggest/edit?${new URLSearchParams({ place: `${destination.slug}/${place.slug}`, reason: "owner_unlist" })}#report`}>Own this place?</Link>
           </p>
 
           {nearby.length > 0 && (

@@ -1,20 +1,21 @@
-# Build arm64 images -> GHCR, then deploy to the EC2 box via SSM (manual approval).
+# Build amd64 images -> GHCR, then PROMOTE the build to production after manual approval.
+#
+# Pull model: there is no SSH, SSM or cloud credential in this workflow. The server (Lightsail) runs a
+# systemd timer (deploy/poll.sh) that checks ghcr.io/<owner>/wtglg-web:production every 5 minutes. The only thing
+# the approved "promote" job does is move the :production tag to an image built from main. The approval gate is
+# therefore the environment "production" on the promote job: nothing reaches the server without it.
 #
 # Trigger: CI succeeded on main (workflow_run), or manual dispatch.
+#   Manual dispatch with `rollback_sha` skips the build and re-promotes an older, already built commit
+#   (this is the rollback path; it needs the same approval).
 #
 # One-time setup (see deploy/README.md and infra/README.md):
-#   Repository variables (Settings > Secrets and variables > Actions > Variables):
-#     AWS_DEPLOY_ROLE_ARN   terraform output github_deploy_role_arn
-#     AWS_REGION            ap-northeast-1
-#     EC2_INSTANCE_ID       terraform output instance_id
-#     BUILD_RUNNER          optional. Default "ubuntu-24.04-arm" (native arm64, free for PUBLIC repos).
-#                           For a PRIVATE repo set it to "ubuntu-latest": the build then runs arm64 under
-#                           QEMU, which works but is several times slower (more billed minutes).
 #   Environment "production" (Settings > Environments): add yourself as required reviewer and limit
-#   deployment branches to main. The deploy job waits there. Also protect main (branch ruleset) and set
-#   Settings > Actions > "Require approval for all outside collaborators". The OIDC role trusts the
-#   environment, so these settings are what actually gate production.
-#   Secrets: none. AWS access is GitHub OIDC -> IAM role; GHCR uses the built-in GITHUB_TOKEN.
+#   deployment branches to main. Also protect main (branch ruleset) and set
+#   Settings > Actions > "Require approval for all outside collaborators".
+#   Variables / secrets: none. GHCR uses the built-in GITHUB_TOKEN. Images amd64 (Lightsail is x86_64),
+#   built on ubuntu-latest (native, no QEMU).
+#   Make the two GHCR packages public (they hold no secrets), or give the server a read:packages token.
 name: Deploy
 
 on:
@@ -23,22 +24,29 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      rollback_sha:
+        description: "Rollback: first 7+ hex chars of an already built commit to re-promote (leave empty for a normal build)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build ${{ matrix.name }} (arm64)
-    # Only after a green CI run of a push to main, or on manual dispatch.
+    name: Build ${{ matrix.name }} (amd64)
+    # Only after a green CI run of a push to main, or on manual dispatch from main (not for rollbacks).
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.rollback_sha == '') ||
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
-    runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
+    env:
+      GIT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     strategy:
       fail-fast: true
       matrix:
@@ -46,100 +54,83 @@ jobs:
           - { name: web, target: runner }
           - { name: migrate, target: migrate }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - name: Set up QEMU (only needed when not on a native arm64 runner)
-        if: runner.arch != 'ARM64'
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - id: tag
+        run: echo "short=${GIT_SHA:0:7}" >> "$GITHUB_OUTPUT"
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/wtglg-${{ matrix.name }}
+          # Tag and revision label come from the commit under test (not github.sha, which differs for workflow_run).
           tags: |
-            type=sha,prefix=sha-,format=short
-            type=raw,value=latest
-      - uses: docker/build-push-action@v6
+            type=raw,value=sha-${{ steps.tag.outputs.short }}
+          labels: |
+            org.opencontainers.image.revision=${{ env.GIT_SHA }}
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: web
           target: ${{ matrix.target }}
-          platforms: linux/arm64
+          platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
-  deploy:
-    name: Deploy to production
+  promote:
+    name: Promote to production
     needs: build
+    # Run after a successful build, or when the build was skipped on purpose (manual rollback).
+    if: >-
+      !cancelled() && (needs.build.result == 'success' ||
+      (needs.build.result == 'skipped' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.rollback_sha != ''))
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    environment: production
+    timeout-minutes: 10
+    environment: production   # required reviewer + main-only live here
     concurrency:
       group: deploy-production
       cancel-in-progress: false
     permissions:
-      id-token: write
       contents: read
+      packages: write
     env:
-      GIT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
       OWNER: ${{ github.repository_owner }}
-      INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      # Untrusted-ish input goes through env, never straight into the script.
+      ROLLBACK_SHA: ${{ inputs.rollback_sha }}
+      GIT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
-      - name: Run deploy on the instance via SSM
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Re-tag the built images as :production (same digest, no rebuild)
         run: |
           set -euo pipefail
-          TAG="sha-${GIT_SHA:0:7}"
-          OWNER_LC="${OWNER,,}"
-
-          # Ship the (small) deploy/ files in the command itself, so the box needs no git access.
-          BUNDLE=$(tar czf - -C deploy compose.prod.yaml Caddyfile deploy.sh backup.sh | base64 -w0)
-
-          jq -n --arg b "$BUNDLE" --arg tag "$TAG" --arg owner "$OWNER_LC" '{commands: [
-            "set -euo pipefail",
-            "mkdir -p /opt/wtglg",
-            ("echo " + $b + " | base64 -d | tar xzf - -C /opt/wtglg"),
-            ("bash /opt/wtglg/deploy.sh " + $tag + " " + $owner)
-          ]}' > params.json
-
-          CMD_ID=$(aws ssm send-command \
-            --instance-ids "$INSTANCE_ID" \
-            --document-name AWS-RunShellScript \
-            --comment "wtglg deploy $TAG" \
-            --timeout-seconds 1200 \
-            --parameters file://params.json \
-            --query 'Command.CommandId' --output text)
-          echo "SSM command: $CMD_ID (tag $TAG)"
-
-          # Poll up to ~20 min ("aws ssm wait" gives up after ~100 s, too short for pull + migrate).
-          STATUS=Pending
-          for _ in $(seq 1 120); do
-            sleep 10
-            STATUS=$(aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \
-              --query Status --output text 2>/dev/null || echo Pending)
-            case "$STATUS" in Success|Failed|Cancelled|TimedOut) break ;; esac
-          done
-
-          aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \
-            --query '[StandardOutputContent, StandardErrorContent]' --output text || true
-
-          if [ "$STATUS" != "Success" ]; then
-            echo "::error::Deploy finished with status $STATUS. Rollback: re-run this workflow on an older commit, or run 'bash /opt/wtglg/deploy.sh <previous sha-tag> $OWNER_LC' via SSM (see deploy/README.md)."
-            exit 1
+          if [ -n "$ROLLBACK_SHA" ]; then
+            [[ "$ROLLBACK_SHA" =~ ^[0-9a-f]{7,40}$ ]] || { echo "::error::rollback_sha must be 7-40 lowercase hex chars"; exit 1; }
+            SRC="sha-${ROLLBACK_SHA:0:7}"
+          else
+            SRC="sha-${GIT_SHA:0:7}"
           fi
+          OWNER_LC="${OWNER,,}"
+          for name in web migrate; do
+            IMG="ghcr.io/${OWNER_LC}/wtglg-${name}"
+            docker buildx imagetools inspect "$IMG:$SRC" >/dev/null   # fails if that build does not exist
+            docker buildx imagetools create --tag "$IMG:production" "$IMG:$SRC"
+          done
+          {
+            echo "### Promoted \`$SRC\` to production"
+            echo "The server polls every 5 minutes and deploys it (migrate, restart, health check)."
+            echo "This job cannot see the server's result. Check: \`journalctl -u wtglg-poll -n 50\` on the instance, or the site."
+            echo "Rollback: run this workflow again with \`rollback_sha\` set to a previous commit."
+          } >> "$GITHUB_STEP_SUMMARY"

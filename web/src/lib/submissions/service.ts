@@ -1,7 +1,7 @@
 import "server-only";
-import { and, count, eq, gt } from "drizzle-orm";
+import { and, count, eq, gt, inArray } from "drizzle-orm";
 import type { z } from "zod";
-import { categories, destinations, places, submissions, type MatchCandidate } from "@/db/schema";
+import { categories, destinations, photos, places, submissions, type MatchCandidate } from "@/db/schema";
 import { db } from "@/db";
 import { writeAudit } from "../audit";
 import { extractIdentifiers } from "../identity";
@@ -16,6 +16,8 @@ import {
   reportSchema,
   type EditInput,
   type NewPlaceInput,
+  type Relationship,
+  type ReportInput,
   type ReportReason,
 } from "./schemas";
 
@@ -48,7 +50,18 @@ export type NewPlacePayload = {
   hours?: string;
 };
 export type EditPayload = { changes: Record<string, string | number>; note: string };
-export type ReportPayload = { reason: ReportReason; note: string };
+/**
+ * A report. Removal requests (`owner_unlist`, `photo_removal`) also carry who is asking, so staff can verify
+ * and reply; that is the only personal data a visitor gives us (see /privacy for how long it is kept).
+ * `photos` lists photo ids of the place, or "all" (every approved photo at the time staff act on it).
+ */
+export type ReportPayload = {
+  reason: ReportReason;
+  note: string;
+  /** `name` and `email` become null once the retention job has removed them (see lib/jobs/retention.ts). */
+  requester?: { name: string | null; email: string | null; relationship: Relationship };
+  photos?: string[] | "all";
+};
 
 function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   const result = schema.safeParse(input);
@@ -172,22 +185,37 @@ export async function submitEdit(placeId: string, changes: EditInput["changes"],
   return insertSubmission("edit", guestId, placeId, payload);
 }
 
-/** A visitor flags a problem with a published place (closed, duplicate, inappropriate, other). One open report per guest, place and reason. */
-export async function submitReport(placeId: string, reason: ReportReason, guestId: string, options: SubmitContext & { note?: string } = {}): Promise<{ id: string }> {
-  const data = parse(reportSchema, { reason, note: options.note });
-  if (data.reason === "other" && !data.note) {
-    throw new SubmissionValidationError("Tell us what's wrong.", { note: "Tell us what's wrong." });
-  }
+export type ReportOptions = SubmitContext & Omit<ReportInput, "reason">;
+
+/**
+ * A visitor flags a problem with a published place, or asks for it (or some of its photos) to be taken down.
+ * One open report per guest, place, reason (and, for photo requests, the same photos).
+ */
+export async function submitReport(placeId: string, reason: ReportReason, guestId: string, options: ReportOptions = {}): Promise<{ id: string }> {
+  const { ip, ...fields } = options;
+  const data = parse(reportSchema, { ...fields, reason });
   await publicPlace(placeId);
+
+  const requested = "photos" in data ? data.photos : undefined;
+  if (Array.isArray(requested)) {
+    const found = await db
+      .select({ id: photos.id })
+      .from(photos)
+      .where(and(eq(photos.placeId, placeId), eq(photos.status, "approved"), inArray(photos.id, requested)));
+    if (found.length !== new Set(requested).size) {
+      throw new SubmissionValidationError("Pick one of this place's photos.", { photos: "Pick one of this place's photos." });
+    }
+  }
 
   const open = await db
     .select({ id: submissions.id, payload: submissions.payload })
     .from(submissions)
     .where(and(eq(submissions.kind, "report"), eq(submissions.status, "pending"), eq(submissions.guestId, guestId), eq(submissions.placeId, placeId)));
-  const existing = open.find((s) => s.payload.reason === data.reason);
+  const sameTarget = (p: Record<string, unknown>) => JSON.stringify(p.photos ?? null) === JSON.stringify(requested ?? null);
+  const existing = open.find((s) => s.payload.reason === data.reason && sameTarget(s.payload));
   if (existing) return { id: existing.id };
 
-  await checkLimits(guestId, options);
-  const payload: ReportPayload = { reason: data.reason, note: data.note };
+  await checkLimits(guestId, { ip });
+  const payload: ReportPayload = data;
   return insertSubmission("report", guestId, placeId, payload);
 }

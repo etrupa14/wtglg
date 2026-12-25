@@ -8,6 +8,7 @@ const MESSAGES: Record<PhotoErrorCode, string> = {
   photo_not_found: "We lost track of this upload. Please start again.",
   upload_missing: "The photo didn't finish uploading. Check your connection and try again.",
   upload_invalid: "That file isn't a photo we can use. Try a JPEG, PNG or WebP under 15 MB.",
+  already_confirmed: "That photo was already sent. If it doesn't show up after review, upload it again.",
   not_approved: "That photo isn't approved yet.",
   not_processed: "That photo is still being prepared. Try again in a moment.",
   place_unavailable: "This place isn't taking photos any more.",

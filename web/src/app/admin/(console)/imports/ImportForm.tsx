@@ -33,7 +33,7 @@ function setNative(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-export function Rules() {
+export function Rules({ facebookFetch = false }: { facebookFetch?: boolean }) {
   return (
     <section className="im-rules" aria-labelledby="im-rules-h">
       <h2 id="im-rules-h"><ShieldAlert aria-hidden /> Facts only. Read the post yourself, then type in what is useful.</h2>
@@ -42,13 +42,17 @@ export function Rules() {
         <li>Keep place facts only: name, area or address, pin, category, and the business&apos;s own page, handle, website or phone.</li>
         <li>No personal info: don&apos;t enter the poster&apos;s or commenters&apos; names, profile links or photos of people.</li>
         <li>Don&apos;t copy the post&apos;s text or photos. Write the description in your own words. Photos need the owner&apos;s permission and go through the normal photo flow.</li>
-        <li>Public posts only. Nothing from private or closed groups. &ldquo;Fetch details from Facebook&rdquo; reads a business Page&apos;s public details through Facebook&apos;s official API; never a personal profile.</li>
+        <li>
+          Public posts only. Nothing from private or closed groups.
+          {facebookFetch && <> &ldquo;Fetch details from Facebook&rdquo; reads a business Page&apos;s public details through Facebook&apos;s official API; never a personal profile.</>}
+        </li>
       </ul>
     </section>
   );
 }
 
-export function ImportForm({ destinations, categories }: { destinations: Option[]; categories: Option[] }) {
+/** `facebookFetch`: show "Fetch details from Facebook" (server flag FACEBOOK_FETCH_ENABLED; off by default). */
+export function ImportForm({ destinations, categories, facebookFetch = false }: { destinations: Option[]; categories: Option[]; facebookFetch?: boolean }) {
   const [url, setUrl] = useState("");
   const [urlCheck, setUrlCheck] = useState<UrlCheck | null>(null);
   const [blocks, setBlocks] = useState<number[]>([0]);
@@ -158,11 +162,11 @@ export function ImportForm({ destinations, categories }: { destinations: Option[
     debounce(`b${m[1]}`, () => void runBlockCheck(form, Number(m[1])));
   }
 
-  const pageLinkFromPost = platform === "facebook" ? url.trim() : "";
+  const pageLinkFromPost = facebookFetch && platform === "facebook" ? url.trim() : "";
 
   return (
     <ActionForm action={createImportAction} className="admin-stack">
-      <Rules />
+      <Rules facebookFetch={facebookFetch} />
       <div className="admin-stack" onInput={onInput} ref={formRef}>
         <fieldset className="admin-fieldset">
           <legend className="admin-h2">The link</legend>
@@ -231,6 +235,7 @@ export function ImportForm({ destinations, categories }: { destinations: Option[
                 <TextField name={`p${key}_website`} label="Website" inputMode="url" />
                 <TextField name={`p${key}_phone`} label="Phone" inputMode="tel" />
               </div>
+              {facebookFetch && (
               <div className="im-fetch">
                 <button
                   type="button"
@@ -245,6 +250,7 @@ export function ImportForm({ destinations, categories }: { destinations: Option[
                 </button>
                 <span className="help">Uses the Business Facebook page above. Fills empty fields only.</span>
               </div>
+              )}
               <div aria-live="polite">
                 {fb?.message && <p className="help im-fb-note">{fb.message}</p>}
                 {fb && fb.fields.length > 0 && (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clientIp, createRateLimiter } from "./rate-limit";
+import { clientIp, createRateLimiter, limitKey } from "./rate-limit";
 
 describe("createRateLimiter", () => {
   it("allows up to max per window, then refuses until the window slides", () => {
@@ -46,5 +46,33 @@ describe("clientIp", () => {
   it("falls back to unknown", () => {
     expect(clientIp(new Headers())).toBe("unknown");
     expect(clientIp(new Headers({ "x-forwarded-for": "" }))).toBe("unknown");
+  });
+});
+
+describe("IPv6 keys", () => {
+  it("keys IPv6 by its /64, so rotating the interface id doesn't dodge a limit", () => {
+    const a = clientIp(new Headers({ "x-forwarded-for": "2001:db8:abcd:12:1111:2222:3333:4444" }));
+    const b = clientIp(new Headers({ "x-forwarded-for": "2001:db8:abcd:12:ffff::1" }));
+    const otherNet = clientIp(new Headers({ "x-forwarded-for": "2001:db8:abcd:13::1" }));
+    expect(a).toBe("2001:db8:abcd:12::/64");
+    expect(b).toBe(a);
+    expect(otherNet).not.toBe(a);
+  });
+
+  it("normalises compressed, upper-case and zone-id forms", () => {
+    expect(limitKey("2001:DB8::1")).toBe("2001:db8:0:0::/64");
+    expect(limitKey("2001:db8:0:0:0:0:0:1")).toBe("2001:db8:0:0::/64");
+    expect(limitKey("::1")).toBe("0:0:0:0::/64");
+    expect(limitKey("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
+  });
+
+  it("leaves IPv4 alone and unwraps IPv4-mapped IPv6", () => {
+    expect(limitKey("203.0.113.7")).toBe("203.0.113.7");
+    expect(limitKey("::ffff:203.0.113.7")).toBe("203.0.113.7");
+    expect(limitKey("::ffff:cb00:7107")).toBe("203.0.113.7");
+  });
+
+  it("passes junk through unchanged", () => {
+    expect(limitKey("not-an-ip")).toBe("not-an-ip");
   });
 });

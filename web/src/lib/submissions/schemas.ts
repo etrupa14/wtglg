@@ -13,7 +13,7 @@ function resolveLocation(value: z.infer<typeof locationInput>, ctx: z.Refinement
   };
   if (typeof value === "string" && !value.trim()) return fail("Tell us where it is: paste a Google Maps link or use your location.");
   if (typeof value === "string" && isShortMapsLink(value)) {
-    return fail("That's a shortened link. Open it, then copy the full address from the browser, or use your location instead.");
+    return fail("We couldn't open that shortened link. Paste the full Google Maps link, coordinates like 9.78, 126.15, or use your location.");
   }
   const point = typeof value === "string" ? parseLocation(value) : value;
   if (!point) return fail("We couldn't find a pin in that. Paste a Google Maps link, or coordinates like 9.78, 126.15.");
@@ -63,13 +63,53 @@ export const editSchema = z.object({
 });
 export type EditInput = z.input<typeof editSchema>;
 
-export const REPORT_REASONS = ["closed", "duplicate", "inappropriate", "other"] as const;
+export const REPORT_REASONS = ["owner_unlist", "photo_removal", "wrong_info", "closed", "duplicate", "inappropriate", "other"] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 
-export const reportSchema = z.object({
-  reason: z.enum(REPORT_REASONS, "Pick what's wrong."),
-  note: text("the note", 500).default(""),
-});
+/**
+ * Removal requests: the business (or a photographer) asks us to take something down. These are the only
+ * reports that carry personal data (the requester's name and email, so staff can verify and reply).
+ */
+export const REQUEST_REASONS = ["owner_unlist", "photo_removal"] as const satisfies readonly ReportReason[];
+export type RequestReason = (typeof REQUEST_REASONS)[number];
+export const isRequestReason = (reason: unknown): reason is RequestReason => (REQUEST_REASONS as readonly unknown[]).includes(reason);
+
+export const RELATIONSHIPS = ["owner", "manager", "photographer"] as const;
+export type Relationship = (typeof RELATIONSHIPS)[number];
+
+/** A photo removal request names one photo (or a few) of the place, or all of them. */
+const MAX_PHOTOS_PER_REQUEST = 20;
+const photosInput = z.union([z.literal("all"), z.array(z.uuid("Pick the photo.")).min(1, "Pick the photo.").max(MAX_PHOTOS_PER_REQUEST)]);
+
+export const reportSchema = z
+  .object({
+    reason: z.enum(REPORT_REASONS, "Pick what's wrong."),
+    note: text("the note", 500).default(""),
+    name: text("your name", 120).default(""),
+    email: z.string().trim().max(200, "That email is too long.").default(""),
+    relationship: z.enum(RELATIONSHIPS, "Tell us how you're connected.").optional(),
+    photos: photosInput.optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.reason === "other" && !data.note) ctx.addIssue({ code: "custom", path: ["note"], message: "Tell us what's wrong." });
+    if (!isRequestReason(data.reason)) return;
+    if (!data.name) ctx.addIssue({ code: "custom", path: ["name"], message: "Enter your name so we can reply." });
+    if (!data.email) ctx.addIssue({ code: "custom", path: ["email"], message: "Enter your email so we can check and reply." });
+    else if (!z.email().safeParse(data.email).success) ctx.addIssue({ code: "custom", path: ["email"], message: "That doesn't look like an email address." });
+    if (!data.relationship) ctx.addIssue({ code: "custom", path: ["relationship"], message: "Tell us how you're connected." });
+    if (data.reason === "photo_removal" && !data.photos) ctx.addIssue({ code: "custom", path: ["photos"], message: "Pick the photo, or all photos." });
+  })
+  .transform((data) =>
+    isRequestReason(data.reason)
+      ? {
+          reason: data.reason,
+          note: data.note,
+          requester: { name: data.name, email: data.email.toLowerCase(), relationship: data.relationship! },
+          ...(data.reason === "photo_removal" ? { photos: data.photos! } : {}),
+        }
+      : { reason: data.reason, note: data.note },
+  );
+export type ReportInput = z.input<typeof reportSchema>;
 
 export const decisionNoteSchema = z.string().trim().min(1, "Add a note so the decision is traceable.").max(500, "Keep the note under 500 characters.");
 

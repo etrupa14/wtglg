@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { destinations, photos, places, user, type PhotoVariant } from "@/db/schema";
@@ -7,9 +7,9 @@ import { writeAudit } from "@/lib/audit";
 import { revalidatePublicData } from "@/lib/data";
 import { enqueuePhotoProcessing } from "@/lib/jobs";
 import { can, canAnywhere, type StaffActor } from "@/lib/permissions";
-import { createDownloadUrl } from "@/lib/storage";
+import { createDownloadUrl, headObject, isAllowedImageType } from "@/lib/storage";
 import { PhotoIntakeError } from "./intake";
-import { pickVariant, publicPhotoUrl } from "./url";
+import { photoSrc, pickVariant, publicPhotoUrl } from "./url";
 
 /** Staff-side photo reads and small edits. Moderation decisions themselves live in `intake.ts`. */
 
@@ -59,7 +59,12 @@ const select = {
 export async function previewUrlFor(photo: { variants: PhotoVariant[]; storageKey: string }, width = 960): Promise<string | null> {
   const key = pickVariant(photo.variants, width)?.key ?? photo.storageKey;
   if (/^https?:\/\//.test(key) || key.startsWith("public/")) return publicPhotoUrl(key);
-  return createDownloadUrl(key, 600).catch(() => null);
+  // Variants are WebP we wrote ourselves. An original keeps whatever type it was uploaded with: serve it
+  // as that image type, or as a download when it isn't one we accept.
+  if (key.startsWith("processed/")) return createDownloadUrl(key, 600).catch(() => null);
+  return headObject(key)
+    .then((head) => createDownloadUrl(key, 600, head?.contentType && isAllowedImageType(head.contentType) ? head.contentType : null))
+    .catch(() => null);
 }
 
 type RawRow = {
@@ -96,7 +101,7 @@ async function toRows(typed: RawRow[]): Promise<StaffPhotoRow[]> {
   );
 }
 
-/** Every photo of one place, newest first. The caller has already checked the staff member may see this place. */
+/** Every photo of one place in the order visitors see them (main photo, then the saved order, then oldest first), approved or not. The caller has already checked the staff member may see this place. */
 export async function listPlacePhotos(placeId: string): Promise<StaffPhotoRow[]> {
   const rows = await db
     .select(select)
@@ -105,11 +110,34 @@ export async function listPlacePhotos(placeId: string): Promise<StaffPhotoRow[]>
     .innerJoin(destinations, eq(places.destinationId, destinations.id))
     .leftJoin(user, eq(photos.submittedByStaffId, user.id))
     .where(eq(photos.placeId, placeId))
-    .orderBy(desc(photos.isCover), desc(photos.createdAt));
+    .orderBy(desc(photos.isCover), asc(photos.sortOrder), asc(photos.createdAt));
   return toRows(rows);
 }
 
-/** Pending photos in the destinations this staff member may moderate, oldest first. */
+/** The approved main photo of a place as a small public thumbnail, or null when it has none. */
+export async function getMainPhoto(placeId: string): Promise<{ id: string; src: string; caption: string } | null> {
+  const [row] = await db
+    .select({ id: photos.id, caption: photos.caption, variants: photos.variants, storageKey: photos.storageKey })
+    .from(photos)
+    .where(and(eq(photos.placeId, placeId), eq(photos.status, "approved"), eq(photos.isCover, true)))
+    .limit(1);
+  return row ? { id: row.id, src: photoSrc(row, 480), caption: row.caption } : null;
+}
+
+export type UploadProgress = { id: string; status: "pending" | "approved" | "rejected"; processed: boolean };
+
+/** Where freshly uploaded photos are in processing, for the batch uploader's progress rows. Only this place's photos, at most 50. */
+export async function uploadProgress(placeId: string, rawIds: unknown): Promise<UploadProgress[]> {
+  const ids = z.array(z.uuid()).max(50).safeParse(rawIds);
+  if (!ids.success || ids.data.length === 0) return [];
+  const rows = await db
+    .select({ id: photos.id, status: photos.status, processedAt: photos.processedAt, variants: photos.variants })
+    .from(photos)
+    .where(and(eq(photos.placeId, placeId), inArray(photos.id, ids.data)));
+  return rows.map((r) => ({ id: r.id, status: r.status, processed: r.processedAt !== null && r.variants.length > 0 }));
+}
+
+/** Pending photos in the destinations this staff member may moderate, oldest first. Uploads that were never confirmed have no file and are left out. */
 export async function listPendingPhotos(staff: StaffActor, limit = 100): Promise<StaffPhotoRow[]> {
   if (!canAnywhere(staff, "photo.approve")) return [];
   const scoped = staff.role !== "admin" && staff.scopedDestinationIds.length > 0;
@@ -119,7 +147,7 @@ export async function listPendingPhotos(staff: StaffActor, limit = 100): Promise
     .innerJoin(places, eq(photos.placeId, places.id))
     .innerJoin(destinations, eq(places.destinationId, destinations.id))
     .leftJoin(user, eq(photos.submittedByStaffId, user.id))
-    .where(and(eq(photos.status, "pending"), scoped ? inArray(places.destinationId, [...staff.scopedDestinationIds]) : undefined))
+    .where(and(eq(photos.status, "pending"), isNotNull(photos.confirmedAt), scoped ? inArray(places.destinationId, [...staff.scopedDestinationIds]) : undefined))
     .orderBy(asc(photos.createdAt))
     .limit(limit);
   return toRows(rows).then((all) => all.filter((r) => can(staff, "photo.approve", { destinationId: r.destinationId })));
@@ -153,6 +181,12 @@ export async function destinationIdOfPhoto(photoId: string): Promise<string | nu
     .innerJoin(places, eq(photos.placeId, places.id))
     .where(eq(photos.id, photoId))
     .limit(1);
+  return row?.destinationId ?? null;
+}
+
+/** Destination of a place, for permission checks; null when it doesn't exist. */
+export async function destinationIdOfPlace(placeId: string): Promise<string | null> {
+  const [row] = await db.select({ destinationId: places.destinationId }).from(places).where(eq(places.id, placeId)).limit(1);
   return row?.destinationId ?? null;
 }
 

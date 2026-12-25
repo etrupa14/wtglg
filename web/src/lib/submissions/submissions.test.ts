@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
-import { auditLog, categories, destinations, guests, placeIdentifiers, places, submissions, user } from "@/db/schema";
+import { auditLog, categories, destinations, guests, photos, placeIdentifiers, places, submissions, user } from "@/db/schema";
 
 const { revalidateTag } = vi.hoisted(() => ({ revalidateTag: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidateTag, cacheTag: vi.fn(), cacheLife: vi.fn() }));
@@ -37,6 +37,14 @@ let categoryId: string;
 const admin: StaffActor = { id: adminId, role: "admin", status: "active", scopedDestinationIds: [] };
 let modB: StaffActor; // moderator scoped to destination B only
 const guestIds: string[] = [];
+const photoIds: string[] = [];
+
+/** An approved photo row (no stored files: setPhotoStatus then has nothing to copy or delete). */
+async function makePhoto(placeId: string, status: "approved" | "pending" = "approved") {
+  const [p] = await db.insert(photos).values({ placeId, storageKey: `originals/${placeId}/${randomUUID()}`, status, rightsConfirmedAt: new Date() }).returning({ id: photos.id });
+  photoIds.push(p.id);
+  return p.id;
+}
 const placeIds: string[] = [];
 
 async function newGuest() {
@@ -91,6 +99,7 @@ afterAll(async () => {
   const created = await db.select({ id: places.id }).from(places).where(inArray(places.destinationId, [destA, destB]));
   const allPlaces = [...new Set([...placeIds, ...created.map((p) => p.id)])];
   if (subIds.length) await db.delete(auditLog).where(inArray(auditLog.entityId, subIds));
+  if (photoIds.length) await db.delete(auditLog).where(inArray(auditLog.entityId, photoIds));
   if (allPlaces.length) await db.delete(auditLog).where(inArray(auditLog.entityId, allPlaces));
   if (subIds.length) await db.delete(submissions).where(inArray(submissions.id, subIds));
   if (allPlaces.length) await db.delete(places).where(inArray(places.id, allPlaces));
@@ -352,5 +361,93 @@ describe("mergeSubmission", () => {
     await expect(mergeSubmission(another.id, modB, target.id)).rejects.toBeInstanceOf(SubmissionForbiddenError);
     const [row] = await db.select().from(submissions).where(eq(submissions.id, another.id));
     expect(row.status).toBe("pending");
+  });
+});
+
+describe("removal requests", () => {
+  const requester = { name: "Ana Cruz", email: "Ana@Example.test", relationship: "owner" as const };
+
+  it("accepts the new reasons; owner and photo requests need a name, a valid email and a relationship", async () => {
+    const place = await makePlace("Request Validation");
+    const guest = await newGuest();
+    await submitReport(place.id, "wrong_info", guest, { note: "hours changed" });
+    for (const missing of ["name", "email", "relationship"] as const) {
+      const err = await submitReport(place.id, "owner_unlist", guest, { ...requester, [missing]: undefined }).catch((e) => e);
+      expect(err).toBeInstanceOf(SubmissionValidationError);
+      expect(Object.keys(err.fieldErrors)).toContain(missing);
+    }
+    const bad = await submitReport(place.id, "owner_unlist", guest, { ...requester, email: "not-an-email" }).catch((e) => e);
+    expect(bad.fieldErrors.email).toBeDefined();
+    await expect(submitReport(place.id, "owner_unlist", guest, { ...requester, relationship: "cousin" as never })).rejects.toBeInstanceOf(SubmissionValidationError);
+  });
+
+  it("stores the requester only on removal requests, with a normalised email", async () => {
+    const place = await makePlace("Request Payload");
+    const guest = await newGuest();
+    const { id } = await submitReport(place.id, "owner_unlist", guest, { ...requester, note: "please remove" });
+    const [row] = await db.select().from(submissions).where(eq(submissions.id, id));
+    expect(row.payload).toEqual({ reason: "owner_unlist", note: "please remove", requester: { name: "Ana Cruz", email: "ana@example.test", relationship: "owner" } });
+
+    // Personal fields sent with an ordinary report are dropped.
+    const plain = await submitReport(place.id, "closed", guest, { ...requester });
+    const [plainRow] = await db.select().from(submissions).where(eq(submissions.id, plain.id));
+    expect(plainRow.payload).toEqual({ reason: "closed", note: "" });
+    // The audit entry never carries the requester.
+    const [audit] = await db.select().from(auditLog).where(eq(auditLog.entityId, id));
+    expect(JSON.stringify(audit.after)).not.toContain("example.test");
+  });
+
+  it("a photo request names one of the place's approved photos, or all of them", async () => {
+    const place = await makePlace("Photo Request");
+    const other = await makePlace("Other Photo Place");
+    const mine = await makePhoto(place.id);
+    const pending = await makePhoto(place.id, "pending");
+    const elsewhere = await makePhoto(other.id);
+    const guest = await newGuest();
+    const ask = { ...requester, relationship: "photographer" as const };
+
+    await expect(submitReport(place.id, "photo_removal", guest, ask)).rejects.toBeInstanceOf(SubmissionValidationError);
+    for (const wrong of [elsewhere, pending, randomUUID()]) {
+      await expect(submitReport(place.id, "photo_removal", guest, { ...ask, photos: [wrong] })).rejects.toBeInstanceOf(SubmissionValidationError);
+    }
+    const one = await submitReport(place.id, "photo_removal", guest, { ...ask, photos: [mine] });
+    const same = await submitReport(place.id, "photo_removal", guest, { ...ask, photos: [mine] });
+    expect(same.id).toBe(one.id);
+    const all = await submitReport(place.id, "photo_removal", guest, { ...ask, photos: "all" });
+    expect(all.id).not.toBe(one.id);
+  });
+
+  it("an owner's request hides the place when staff approve it", async () => {
+    const place = await makePlace("Owner Unlist");
+    const { id } = await submitReport(place.id, "owner_unlist", await newGuest(), requester);
+    const queue = await listQueue(admin, { kind: "report" });
+    expect(queue.items.find((i) => i.id === id)?.payload.reason).toBe("owner_unlist");
+    await approveSubmission(id, admin, { hidePlace: true, note: "Confirmed by reply from the page" });
+    expect((await db.select().from(places).where(eq(places.id, place.id)))[0].status).toBe("hidden");
+    const [row] = await db.select().from(submissions).where(eq(submissions.id, id));
+    expect(row.status).toBe("approved");
+    expect(row.decisionNote).toBe("Confirmed by reply from the page");
+  });
+
+  it("a photo request rejects the chosen photos of that place only, and needs permission for the destination", async () => {
+    const place = await makePlace("Photo Takedown");
+    const keep = await makePhoto(place.id);
+    const remove = await makePhoto(place.id);
+    const other = await makePlace("Not This Place");
+    const foreign = await makePhoto(other.id);
+    const { id } = await submitReport(place.id, "photo_removal", await newGuest(), { ...requester, relationship: "photographer", photos: [remove] });
+
+    const detail = await getSubmission(id, admin);
+    expect(detail.photos.find((p) => p.id === remove)?.requested).toBe(true);
+    expect(detail.photos.find((p) => p.id === keep)?.requested).toBe(false);
+
+    await expect(approveSubmission(id, admin, { removePhotoIds: [foreign] })).rejects.toBeInstanceOf(SubmissionValidationError);
+    await expect(approveSubmission(id, modB, { removePhotoIds: [remove] })).rejects.toBeInstanceOf(SubmissionForbiddenError);
+    expect((await db.select().from(photos).where(eq(photos.id, remove)))[0].status).toBe("approved");
+
+    await approveSubmission(id, admin, { removePhotoIds: [remove] });
+    const statuses = Object.fromEntries((await db.select().from(photos).where(inArray(photos.id, [keep, remove, foreign]))).map((p) => [p.id, p.status]));
+    expect(statuses).toEqual({ [keep]: "approved", [remove]: "rejected", [foreign]: "approved" });
+    expect((await db.select().from(places).where(eq(places.id, place.id)))[0].status).toBe("approved");
   });
 });

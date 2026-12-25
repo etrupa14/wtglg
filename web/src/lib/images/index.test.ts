@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import sharp, { type WriteableMetadata } from "sharp";
-import { processImage } from "./index";
+import { cleanOriginal, processImage } from "./index";
 
 const jpeg = (w: number, h: number, extra?: WriteableMetadata) =>
   sharp({ create: { width: w, height: h, channels: 3, background: "#c0392b" } })
@@ -41,8 +41,27 @@ describe("processImage", () => {
       const meta = await sharp(v.buffer).metadata();
       expect(meta.exif).toBeUndefined();
       expect(meta.icc).toBeUndefined();
+      expect(meta.xmp).toBeUndefined();
+      expect(meta.iptc).toBeUndefined();
     }
     expect(out.placeholder).toMatch(/^data:image\/webp;base64,/);
+    const tiny = await sharp(Buffer.from(out.placeholder.split(",")[1], "base64")).metadata();
+    expect(tiny.exif).toBeUndefined();
+  });
+
+  it("cleanOriginal strips EXIF/GPS, keeps the format and applies rotation", async () => {
+    const src = await jpeg(1000, 600, {
+      orientation: 6,
+      exif: { IFD3: { GPSLatitudeRef: "N", GPSLatitude: "14/1 35/1 0/1" } },
+    });
+    const out = await cleanOriginal(src);
+    expect(out.contentType).toBe("image/jpeg");
+    const meta = await sharp(out.buffer).metadata();
+    expect(meta.format).toBe("jpeg");
+    expect(meta.exif).toBeUndefined();
+    expect(meta.xmp).toBeUndefined();
+    expect(meta.width).toBe(600);
+    expect(meta.height).toBe(1000);
   });
 
   it("accepts jpeg, png and webp only", async () => {

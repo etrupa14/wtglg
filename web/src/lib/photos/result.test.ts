@@ -13,6 +13,11 @@ describe("parseUploadInput", () => {
     expect(parseUploadInput({ ...valid, credit: "Me" }, { allowCredit: false })).not.toHaveProperty("credit");
     expect(parseUploadInput({ ...valid, credit: "Me" }, { allowCredit: true })).toMatchObject({ credit: "Me" });
   });
+  it("keeps publishWhenReady only when the caller allows it (staff)", () => {
+    expect(parseUploadInput({ ...valid, publishWhenReady: true }, { allowCredit: false })).not.toHaveProperty("publishWhenReady");
+    expect(parseUploadInput({ ...valid, publishWhenReady: true }, { allowCredit: true, allowPublish: true })).toMatchObject({ publishWhenReady: true });
+    expect(parseUploadInput({ ...valid, publishWhenReady: false }, { allowCredit: true, allowPublish: true })).not.toHaveProperty("publishWhenReady");
+  });
   it("refuses malformed input", () => {
     expect(parseUploadInput(null, { allowCredit: false })).toBeNull();
     expect(parseUploadInput({ ...valid, sizeBytes: "1000" }, { allowCredit: false })).toBeNull();

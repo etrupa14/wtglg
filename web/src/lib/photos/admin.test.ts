@@ -3,6 +3,7 @@ import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, categories, destinations, guests, photos, places } from "@/db/schema";
 import type { StaffActor } from "@/lib/permissions";
+import { listReview, reviewCount } from "@/lib/review";
 import { destinationIdOfPhoto, listPendingPhotos, listPlacePhotos, reprocessPhoto, updatePhotoDetails } from "./admin";
 
 const tag = `a${Date.now()}`;
@@ -13,7 +14,7 @@ const staff = (over: Partial<StaffActor> = {}): StaffActor => ({ id: "s", role: 
 async function addPhoto(placeId: string, over: Partial<typeof photos.$inferInsert> = {}) {
   const [p] = await db
     .insert(photos)
-    .values({ placeId, storageKey: `originals/${placeId}/${crypto.randomUUID()}`, rightsConfirmedAt: new Date(), submittedByGuestId: ids.guest, ...over })
+    .values({ placeId, storageKey: `originals/${placeId}/${crypto.randomUUID()}`, rightsConfirmedAt: new Date(), submittedByGuestId: ids.guest, confirmedAt: new Date(), ...over })
     .returning();
   photoIds.push(p.id);
   return p;
@@ -55,6 +56,20 @@ describe("listPendingPhotos", () => {
     const scoped = (await listPendingPhotos(staff({ role: "moderator", scopedDestinationIds: [ids.dest] }), 500)).map((r) => r.id);
     expect(scoped).toContain(older.id);
     expect(scoped).not.toContain(elsewhere.id);
+  });
+
+  it("leaves out uploads that were requested but never confirmed, in the photo queue and in Review", async () => {
+    const abandoned = await addPhoto(ids.place, { confirmedAt: null });
+    const confirmed = await addPhoto(ids.place);
+    const admin = staff();
+    expect((await listPendingPhotos(admin, 500)).map((r) => r.id)).toEqual(expect.arrayContaining([confirmed.id]));
+    expect((await listPendingPhotos(admin, 500)).map((r) => r.id)).not.toContain(abandoned.id);
+    const review = (await listReview(admin, { destinationId: ids.dest })).map((r) => r.key);
+    expect(review).toContain(`photo:${confirmed.id}`);
+    expect(review).not.toContain(`photo:${abandoned.id}`);
+    const before = await reviewCount(admin);
+    await db.update(photos).set({ confirmedAt: new Date() }).where(eq(photos.id, abandoned.id));
+    expect(await reviewCount(admin)).toBe(before + 1);
   });
 
   it("shows nothing to people who cannot moderate", async () => {

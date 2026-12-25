@@ -36,7 +36,7 @@ export const ISLAND_GROUPS = ["Luzon", "Visayas", "Mindanao"] as const;
  * Keep in step with src/app when adding a top-level route.
  */
 export const RESERVED_DESTINATION_SLUGS: readonly string[] = [
-  "admin", "api", "near", "plans", "suggest", "p", "not-found", "manifest", "favicon", "robots", "sitemap", "_next", "static", "public",
+  "admin", "api", "near", "plans", "suggest", "terms", "privacy", "removal", "preview", "p", "not-found", "manifest", "favicon", "robots", "sitemap", "_next", "static", "public",
 ];
 
 export const destinationSchema = z.object({

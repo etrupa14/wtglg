@@ -159,7 +159,7 @@ export type FetchResult = { ok: true; page: FacebookPageDetails } | { ok: false;
 export const FETCH_MESSAGES: Record<FetchFailure, string> = {
   not_configured: "Facebook fetch isn't set up yet. Fill the fields in by hand.",
   not_found: "Facebook didn't return this page. Check the link, or fill the fields in by hand.",
-  permission: "Facebook didn't return this page: this app doesn't have access to its public details yet. Fill the fields in by hand.",
+  permission: "Facebook won't share page details with this app until Meta approves it (Page Public Metadata Access). Fill the fields in by hand for now.",
   rate_limited: "Facebook is limiting requests right now. Try again in a few minutes, or fill the fields in by hand.",
   unavailable: "Facebook didn't answer. Try again, or fill the fields in by hand.",
 };
@@ -184,9 +184,11 @@ function config(env: NodeJS.ProcessEnv = process.env) {
 export const isFacebookConfigured = () => config() !== null;
 
 export function failureFor(status: number, body: unknown): FetchFailure {
-  const error = (body as { error?: { code?: number; error_subcode?: number } } | null)?.error;
+  const error = (body as { error?: { code?: number; error_subcode?: number; message?: string } } | null)?.error;
   const code = error?.code;
   if (status === 429 || (code !== undefined && [4, 17, 32, 613].includes(code))) return "rate_limited";
+  // Code 100 also means "this app lacks Page Public Metadata Access" (the case until Meta approves the app).
+  if (code === 100 && /permission|reviewable feature|Page Public/i.test(error?.message ?? "")) return "permission";
   if (code === 100 || code === 803 || status === 404) return "not_found";
   if (code === 10 || code === 190 || code === 3 || (code !== undefined && code >= 200 && code <= 299) || status === 401 || status === 403) return "permission";
   return "unavailable";

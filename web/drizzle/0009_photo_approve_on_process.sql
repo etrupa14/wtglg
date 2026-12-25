@@ -1,0 +1,1 @@
+ALTER TABLE "photos" ADD COLUMN "approve_on_process" boolean DEFAULT false NOT NULL;

@@ -1,12 +1,15 @@
 # infra: AWS for wtglg (Terraform)
 
-One `t4g.small` (Graviton, 2 GB) in `ap-northeast-1` running Docker Compose (web + PostGIS + Caddy), plus:
-S3 photos bucket behind CloudFront (OAC, only `public/*` readable), S3 backups bucket (expiring), SES domain identity,
-GitHub OIDC deploy role (SSM only, no SSH, no long-lived keys), and an AWS Budgets alarm at $1 and $10.
+One Lightsail instance (2 GB bundle `small_3_0`, x86_64, Amazon Linux 2023) in `ap-northeast-1` with a static IP,
+running Docker Compose (web + PostGIS + Caddy), plus: S3 photos bucket behind CloudFront (OAC, only `public/*` readable),
+S3 backups bucket (expiring), SES domain identity, a least-privilege IAM user for the server's S3 access, and an AWS
+Budgets alarm that ignores credits. No deploy credentials exist anywhere: the server pulls releases (see `deploy/README.md`).
 
-## Apply steps (you run these; nothing here is applied automatically)
+Region must stay `ap-northeast-1`: the account's SCP denies other regions.
 
-Prereqs: Terraform >= 1.6, AWS CLI logged in to the target account (admin-ish, for this one-off setup).
+## Setup steps (you run these; nothing here is run automatically)
+
+Prereqs: Terraform >= 1.6, AWS CLI logged in to the target account (`export AWS_PROFILE=wtggrlg`).
 
 ```bash
 cd infra
@@ -17,32 +20,41 @@ terraform apply tfplan
 terraform output
 ```
 
-Then follow `deploy/README.md` section "First-time setup" (DNS, SES, `.env`, GitHub variables, first deploy).
+Then follow `deploy/README.md` section "First-time setup" (DNS, SES, IAM access key, `.env`, first release).
 
 Notes:
 - Local state is the default. Keep `terraform.tfstate` safe (it is git-ignored), or enable the commented S3 backend in `versions.tf`.
-- If the account already has a GitHub OIDC provider, set `create_github_oidc_provider = false`.
-- `user_data` / AMI changes are ignored after creation so a Terraform run never replaces the box (and its database).
-  To rebuild the box on purpose: `terraform apply -replace=aws_instance.web`, then restore the latest backup.
-- Terraform does not manage the DNS records (your DNS lives elsewhere); it outputs what to create.
+- **No access key is created by Terraform.** The `wtglg-server` IAM user exists with its policy; you create the key in the IAM
+  console and paste it into the server `.env`. That keeps the secret out of state.
+- Firewall (`lightsail.tf`): 80, 443/tcp, 443/udp open; 22 only for the Lightsail browser SSH client (alias
+  `lightsail-connect`) plus anything in `ssh_allowed_cidrs` (default none). After the first apply, open Lightsail >
+  Instance > Networking and confirm 22 does not say "Any IPv4 address".
+- `user_data` / blueprint changes are ignored after creation so a Terraform run never replaces the box (and its database).
+  To rebuild on purpose: replace `aws_lightsail_instance.web` (`terraform apply -replace=...`), then restore the latest backup.
+- The static IP is free while attached. Terraform manages the attachment; if you ever remove only the instance, delete or
+  re-attach the static IP, because an unattached one is billed.
+- Terraform does not manage DNS (it lives elsewhere); it outputs the records to create.
+- Automatic snapshots (Lightsail add-on) are intentionally off: the nightly `pg_dump` to S3 is the backup. Turning them
+  on later adds a small per-GB-month charge for snapshot storage (check the Lightsail pricing page); a snapshot also
+  restores the whole disk quickly, which `pg_dump` does not.
+- `terraform output free_plan_reminder`: the account is on the AWS Free plan with credits expiring **2027-06-24**. Upgrade to
+  a paid plan before then or the account is suspended and the site goes down.
 
-## Rough monthly cost after credits run out
+## Budgets
 
-Assumptions: 1 instance running 24/7, ~30 GB gp3, 1 Elastic IP, low traffic (a few thousand visits/month, some GB of photos),
-SES at hobby volume. Ranges only; check the AWS Pricing Calculator for ap-northeast-1 before relying on them.
+`aws_budgets_budget.monthly` excludes credits (`include_credit = false`), so alerts reflect real usage even while the credits
+keep the invoice at zero. Monthly limit is `budget_limit_usd` (default 20). Emails go to `alert_email` at: actual 80% (~$16),
+actual 100% and forecasted 100% of the limit. Normal spend (~$12-13) stays quiet. Raise the limit if you add services.
 
-| Item | Rough range (USD/month) |
+## Rough monthly cost (Tokyo, list prices)
+
+| Item | USD/month |
 | --- | --- |
-| EC2 t4g.small (t4g.micro is about half) | ~12-15 |
-| EBS gp3 30 GB | ~2-3 |
-| Public IPv4 address (EC2 + EIP are billed per hour) | ~3-4 |
-| S3 photos + backups | under ~1-3 at small scale |
-| CloudFront | usually inside the always-free allowance at this scale |
-| SES | cents at hobby volume |
-| Budgets, SSM, IAM, OIDC | free |
-| Data transfer out from EC2 | small; first 100 GB/month is free across AWS |
-| **Total** | **roughly 20-25**, lower with t4g.micro |
+| Lightsail 2 GB bundle (2 vCPU, 60 GB SSD, 3 TB transfer, IPv4 included), $0.01612/h | ~11.77 |
+| Static IP while attached | 0 |
+| S3 photos + backups, CloudFront, SES | usage based; small at hobby scale (not estimated here) |
+| Budgets, IAM | free |
+| **Total (server)** | **~11.77** plus a few dollars of S3 at most |
 
-With the free-plan credits this is covered for the credit period (check expiry in the Billing console).
-Note: Budgets alerts at $1 / $10 are on actual spend and may fire immediately while credits mask the real bill
-(see the Budgets decision in the report; adjust `budget_limit_usd` or the thresholds once you know the baseline).
+The same box on EC2 (t4g.small + gp3 + public IPv4) was about 22.50, so this saves roughly 10.7 per month.
+See `docs/deployment.md` for the decision record.

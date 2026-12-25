@@ -10,6 +10,8 @@ export type UploadRequestInput = {
   caption?: string;
   credit?: string;
   rightsConfirmed: boolean;
+  /** Staff with photo.approve only: approve automatically once processing is done. Dropped for guests. */
+  publishWhenReady?: boolean;
 };
 
 export type RequestUploadResult =

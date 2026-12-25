@@ -11,12 +11,9 @@ export default function SuggestPage() {
         <h1 className="results-title">Suggest a place</h1>
         <p className="results-sub">Know somewhere the rest of us should go? Tell us about it.</p>
       </header>
-      <p className="note sg-note">
+      <p className="fm-note">
         <ShieldCheck aria-hidden />
-        <span>
-          Everything is checked by a person before it appears, so nothing you send goes live straight away. You don&apos;t need an account. We keep a small cookie so
-          we can tell suggestions apart and stop spam.
-        </span>
+        <span>A person checks every suggestion before it appears. No account needed; a small cookie helps us tell suggestions apart and stop spam.</span>
       </p>
       <Suspense fallback={<div className="sg-loading" aria-busy="true" />}>
         <SuggestForm />

@@ -1,8 +1,8 @@
 import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import type { ZodError } from "zod";
+import { z, type ZodError } from "zod";
 import { db } from "@/db";
-import { categories, destinations, sourceImports, type MatchCandidate } from "@/db/schema";
+import { categories, destinations, places, sourceImports, type MatchCandidate } from "@/db/schema";
 import { writeAudit } from "../audit";
 import { findMatches } from "../places";
 import { can, canAnywhere, type StaffActor } from "../permissions";
@@ -107,5 +107,34 @@ export async function createImport(staff: StaffActor, input: CreateImportInput):
       submissionIds.push((await insertImportSubmission(tx, staff.id, importId, payload, matchCandidates)).id);
     }
     return { importId, submissionIds, platform: post.platform, reusedImport: Boolean(existing) };
+  });
+}
+
+/**
+ * Staff added a place by hand after reading a public page or post: keep that link for reference.
+ * Records a `source_imports` row (reused when the same link is already kept) and an audit entry that names the place.
+ * The place must exist and the staff member must hold `import.create` for its destination. Returns null when the link
+ * is blank or not a web link. Nothing is fetched.
+ */
+export async function recordPlaceSource(staff: StaffActor, input: { url: string; placeId: string }): Promise<{ importId: string; platform: ImportPlatform } | null> {
+  if (!canAnywhere(staff, "import.create")) throw new ImportForbiddenError();
+  // The place must exist and be in a destination this staff member may import into; the audit entry names it.
+  const [place] = z.uuid().safeParse(input.placeId).success
+    ? await db.select({ destinationId: places.destinationId }).from(places).where(eq(places.id, input.placeId)).limit(1)
+    : [];
+  if (!place) throw new ImportValidationError("That place doesn't exist.", { placeId: "That place doesn't exist." });
+  if (!can(staff, "import.create", { destinationId: place.destinationId })) throw new ImportForbiddenError();
+  const parsed = urlSchema.safeParse(input.url);
+  if (!parsed.success) return null;
+  const post = parsed.data;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`import:${post.url}`}))`);
+    const [existing] = await tx.select({ id: sourceImports.id }).from(sourceImports).where(eq(sourceImports.url, post.url)).limit(1);
+    let importId = existing?.id;
+    if (!importId) {
+      [{ id: importId }] = await tx.insert(sourceImports).values({ platform: post.platform, url: post.url, createdById: staff.id }).returning({ id: sourceImports.id });
+    }
+    await writeAudit(tx, { actor: { type: "staff", id: staff.id }, action: "import.place_source", entityType: "source_import", entityId: importId, after: { platform: post.platform, placeId: input.placeId } });
+    return { importId, platform: post.platform };
   });
 }

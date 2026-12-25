@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { eq, inArray } from "drizzle-orm";
-import { auditLog, categories, user, destinations, guests, photos, placeIdentifiers, planItems, places, plans, slugRedirects } from "@/db/schema";
+import { eq, inArray, sql } from "drizzle-orm";
+import { auditLog, categories, user, destinations, guests, photos, placeIdentifiers, placeTags, planItems, places, plans, slugRedirects, tagGroups, tags } from "@/db/schema";
 
 const { revalidateTag } = vi.hoisted(() => ({ revalidateTag: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidateTag, cacheTag: vi.fn(), cacheLife: vi.fn() }));
@@ -17,7 +17,10 @@ import {
   createPlace,
   findMatches,
   hidePlace,
+  TagValidationError,
+  listTagGroups,
   mergePlaces,
+  placeTagSlugs,
   rejectPlace,
   reopenPlace,
   unhidePlace,
@@ -33,6 +36,17 @@ let destinationId: string;
 let otherDestinationId: string;
 let categoryId: string;
 const destinationSlug = `test-dest-${run}`;
+const tagParking = `t-parking-${run}`;
+const tagQuiet = `t-quiet-${run}`;
+const tagSmall = `t-small-${run}`;
+const tagBudget = `t-budget-${run}`;
+const tagSplurge = `t-splurge-${run}`;
+const tagCoffee = `t-coffee-${run}`;
+const tagChain = `t-chain-${run}`;
+const tagRetired = `t-retired-${run}`;
+let otherCategoryId: string;
+let thirdCategoryId: string;
+const groupIds: string[] = [];
 
 // 0.001 deg of latitude is about 111 m.
 const HERE = { lat: 9.7869, lng: 126.1563 };
@@ -56,7 +70,35 @@ beforeAll(async () => {
     .returning();
   destinationId = d1.id;
   otherDestinationId = d2.id;
-  [{ id: categoryId }] = await db.insert(categories).values({ slug: `test-cat-${run}`, name: "Test", plural: "Tests" }).returning({ id: categories.id });
+  [{ id: categoryId }, { id: otherCategoryId }, { id: thirdCategoryId }] = await db
+    .insert(categories)
+    .values([
+      { slug: `test-cat-${run}`, name: "Test", plural: "Tests" },
+      { slug: `test-cat2-${run}`, name: "Test 2", plural: "Tests 2" },
+      { slug: `test-cat3-${run}`, name: "Test 3", plural: "Tests 3" },
+    ])
+    .returning({ id: categories.id });
+  // Sort orders far above the seeded groups, so these come last.
+  const [general, price, coffee, kitchen] = await db
+    .insert(tagGroups)
+    .values([
+      { slug: `t-general-${run}`, label: "T General", sortOrder: 9001 },
+      { slug: `t-price-${run}`, label: "T Price", sortOrder: 9002, single: true },
+      { slug: `t-coffee-${run}`, label: "T Coffee", sortOrder: 9003, categoryIds: [categoryId] },
+      { slug: `t-kitchen-${run}`, label: "T Kitchen", sortOrder: 9004, categoryIds: [otherCategoryId] },
+    ])
+    .returning();
+  groupIds.push(general.id, price.id, coffee.id, kitchen.id);
+  await db.insert(tags).values([
+    { slug: tagParking, label: "T Parking", groupId: general.id, sortOrder: 1 },
+    { slug: tagQuiet, label: "T Quiet", groupId: general.id, sortOrder: 2 },
+    { slug: tagSmall, label: "T Small", groupId: general.id, sortOrder: 3 },
+    { slug: tagRetired, label: "T Retired", groupId: general.id, sortOrder: 4, active: false },
+    { slug: tagBudget, label: "₱ · T Budget", groupId: price.id, sortOrder: 1 },
+    { slug: tagSplurge, label: "₱₱₱ · T Splurge", groupId: price.id, sortOrder: 2 },
+    { slug: tagCoffee, label: "T Specialty", groupId: coffee.id, sortOrder: 1 },
+    { slug: tagChain, label: "T Chain", groupId: coffee.id, alsoInGroupIds: [kitchen.id], sortOrder: 2 },
+  ]);
 });
 
 beforeEach(() => revalidateTag.mockClear());
@@ -69,7 +111,9 @@ afterAll(async () => {
   }
   await db.delete(guests).where(eq(guests.id, guestId ?? randomUUID()));
   await db.delete(destinations).where(inArray(destinations.id, [destinationId, otherDestinationId]));
-  await db.delete(categories).where(eq(categories.id, categoryId));
+  await db.delete(categories).where(inArray(categories.id, [categoryId, otherCategoryId, thirdCategoryId]));
+  await db.delete(tags).where(inArray(tags.groupId, groupIds));
+  await db.delete(tagGroups).where(inArray(tagGroups.id, groupIds));
   await db.delete(user).where(eq(user.id, staffId));
 });
 
@@ -466,5 +510,164 @@ describe("permissions", () => {
     const disabled = { type: "staff" as const, staff: { ...staff, status: "disabled" as const } };
     await expect(createPlace(base("Nope"), disabled)).rejects.toBeInstanceOf(PlacePermissionError);
     expect(await db.select().from(places).where(eq(places.name, "Nope"))).toHaveLength(0);
+  });
+});
+
+describe("tags", () => {
+  const auditsOf = async (id: string, action: string) => (await db.select().from(auditLog).where(eq(auditLog.entityId, id))).filter((a) => a.action === action);
+
+  it("lists groups in order with their tags, shared tags under every group they show in", async () => {
+    const mine = (await listTagGroups(db)).filter((g) => g.slug.endsWith(run));
+    expect(mine.map((g) => [g.label, g.tags.map((t) => t.slug)])).toEqual([
+      ["T General", [tagParking, tagQuiet, tagSmall, tagRetired]],
+      ["T Price", [tagBudget, tagSplurge]],
+      ["T Coffee", [tagCoffee, tagChain]],
+      ["T Kitchen", [tagChain]],
+    ]);
+    expect(mine[3].tags[0].home).toBe(false);
+    const active = (await listTagGroups(db, { activeOnly: true })).find((g) => g.slug === `t-general-${run}`)!;
+    expect(active.tags.map((t) => t.slug)).not.toContain(tagRetired);
+  });
+
+  it("creates a place with tags (deduplicated) and records them in the audit entry", async () => {
+    const p = await make("Tagged On Create", { tagSlugs: [tagSmall, tagParking, tagSmall] });
+    expect(await placeTagSlugs(db, p.id)).toEqual([tagParking, tagSmall]);
+    const [audit] = await auditsOf(p.id, "place.create");
+    expect((audit.after as { tags: string[] }).tags).toEqual([tagParking, tagSmall].sort());
+  });
+
+  it("refuses unknown or malformed tags and saves nothing", async () => {
+    await expect(make("Unknown Tag", { tagSlugs: [tagParking, `nope-${run}`] })).rejects.toThrow(TagValidationError);
+    await expect(make("Unknown Tag", { tagSlugs: [tagParking, `nope-${run}`] })).rejects.toThrow(/Unknown tag: nope-/);
+    await expect(make("Bad Tag", { tagSlugs: [""] })).rejects.toBeInstanceOf(PlaceValidationError);
+    expect(await db.select().from(places).where(inArray(places.name, ["Unknown Tag", "Bad Tag"]))).toHaveLength(0);
+  });
+
+  it("replaces tags on update, audits before/after, and leaves them alone when not sent", async () => {
+    const p = await make("Tagged On Update", { tagSlugs: [tagParking] });
+    const updated = await updatePlace(p.id, { tagSlugs: [tagQuiet, tagSmall] }, staff);
+    expect(updated.updatedAt.getTime()).toBeGreaterThanOrEqual(p.updatedAt.getTime());
+    expect(await placeTagSlugs(db, p.id)).toEqual([tagQuiet, tagSmall]);
+    const [audit] = await auditsOf(p.id, "place.update");
+    expect(audit.before).toEqual({ tags: [tagParking] });
+    expect(audit.after).toEqual({ tags: [tagQuiet, tagSmall].sort() });
+
+    await updatePlace(p.id, { tip: "Bring cash" }, staff);
+    expect(await placeTagSlugs(db, p.id)).toEqual([tagQuiet, tagSmall]);
+
+    // Same set in another order: no change, no audit entry.
+    const before = (await auditsOf(p.id, "place.update")).length;
+    await updatePlace(p.id, { tagSlugs: [tagSmall, tagQuiet] }, staff);
+    expect(await auditsOf(p.id, "place.update")).toHaveLength(before);
+
+    await updatePlace(p.id, { tagSlugs: [] }, staff);
+    expect(await placeTagSlugs(db, p.id)).toEqual([]);
+    await expect(updatePlace(p.id, { tagSlugs: [`nope-${run}`] }, staff)).rejects.toBeInstanceOf(PlaceValidationError);
+  });
+
+  it("revalidates public data when a published place's tags change", async () => {
+    const p = await make("Tagged Live", { lat: 9.61 }, approving);
+    revalidateTag.mockClear();
+    await updatePlace(p.id, { tagSlugs: [tagParking] }, staff);
+    expect(revalidateTag).toHaveBeenCalledWith(`destination:${destinationSlug}`, { expire: 0 });
+  });
+
+  it("refuses a tag change outside the staff member's scope", async () => {
+    const p = await make("Tag Scope", { lat: 9.62 });
+    const moderator: StaffActor = { ...staff, role: "moderator", scopedDestinationIds: [otherDestinationId] };
+    await expect(updatePlace(p.id, { tagSlugs: [tagParking] }, moderator)).rejects.toBeInstanceOf(PlacePermissionError);
+    expect(await placeTagSlugs(db, p.id)).toEqual([]);
+  });
+
+  it("gives the surviving place the duplicate's tags on merge", async () => {
+    const source = await make("Tag Merge Source", { lat: 9.63, tagSlugs: [tagParking, tagQuiet] });
+    const target = await make("Tag Merge Target", { lat: 9.64, tagSlugs: [tagQuiet, tagSmall] });
+    await mergePlaces(source.id, target.id, staff);
+    expect(await placeTagSlugs(db, target.id)).toEqual([tagParking, tagQuiet, tagSmall]);
+    expect(await db.select().from(placeTags).where(eq(placeTags.placeId, source.id))).toHaveLength(2);
+  });
+
+  it("only allows a category's own group for that category; shared tags apply to each of their groups", async () => {
+    const cafe = await make("Scoped Cafe", { lat: 9.65, tagSlugs: [tagCoffee, tagChain] });
+    expect(await placeTagSlugs(db, cafe.id)).toEqual([tagCoffee, tagChain]);
+    const food = await make("Scoped Food", { lat: 9.66, categoryId: otherCategoryId, tagSlugs: [tagChain, tagParking] });
+    expect(await placeTagSlugs(db, food.id)).toEqual([tagParking, tagChain]);
+    await expect(make("Wrong Scope", { lat: 9.67, categoryId: otherCategoryId, tagSlugs: [tagCoffee] })).rejects.toThrow(/T Specialty doesn't apply/);
+    await expect(updatePlace(food.id, { tagSlugs: [tagCoffee] }, staff)).rejects.toBeInstanceOf(TagValidationError);
+  });
+
+  it("allows at most one tag of a pick-one group", async () => {
+    await expect(make("Two Prices", { lat: 9.68, tagSlugs: [tagBudget, tagSplurge] })).rejects.toThrow(/Pick one t price/);
+    const p = await make("One Price", { lat: 9.69, tagSlugs: [tagBudget] });
+    await updatePlace(p.id, { tagSlugs: [tagSplurge] }, staff);
+    expect(await placeTagSlugs(db, p.id)).toEqual([tagSplurge]);
+  });
+
+  it("refuses an inactive tag, but keeps one the place already has", async () => {
+    await expect(make("Retired Tag", { lat: 9.7, tagSlugs: [tagRetired] })).rejects.toThrow(/No longer in use: T Retired/);
+    const p = await make("Keeps Retired", { lat: 9.71, tagSlugs: [tagParking] });
+    await db.insert(placeTags).select(db.select({ placeId: sql<string>`${p.id}::uuid`.as("place_id"), tagId: tags.id }).from(tags).where(eq(tags.slug, tagRetired)));
+    // The editor doesn't show it, so it doesn't send it: it stays.
+    await updatePlace(p.id, { tagSlugs: [tagQuiet] }, staff);
+    expect(await placeTagSlugs(db, p.id)).toEqual([tagQuiet, tagRetired]);
+    // Sending it back is fine too.
+    await updatePlace(p.id, { tagSlugs: [tagQuiet, tagRetired] }, staff);
+    expect(await placeTagSlugs(db, p.id)).toEqual([tagQuiet, tagRetired]);
+  });
+
+  it("drops the tags a new category doesn't allow, and audits it", async () => {
+    const p = await make("Changes Category", { lat: 9.72, tagSlugs: [tagParking, tagCoffee, tagChain, tagBudget] });
+    await updatePlace(p.id, { categoryId: otherCategoryId }, staff);
+    expect(await placeTagSlugs(db, p.id)).toEqual([tagParking, tagBudget, tagChain]);
+    const audits = await auditsOf(p.id, "place.update");
+    expect(audits.at(-1)!.before).toMatchObject({ tags: [tagBudget, tagChain, tagCoffee, tagParking].sort() });
+    await updatePlace(p.id, { categoryId: thirdCategoryId }, staff);
+    expect(await placeTagSlugs(db, p.id)).toEqual([tagParking, tagBudget]);
+  });
+
+  it("on merge, passes only tags that apply to the survivor and keeps its pick-one choice", async () => {
+    const source = await make("Merge Scope Source", { lat: 9.73, tagSlugs: [tagCoffee, tagChain, tagSplurge, tagQuiet] });
+    const target = await make("Merge Scope Target", { lat: 9.74, categoryId: otherCategoryId, tagSlugs: [tagBudget] });
+    await mergePlaces(source.id, target.id, staff);
+    expect(await placeTagSlugs(db, target.id)).toEqual([tagQuiet, tagBudget, tagChain]);
+  });
+});
+
+describe("author verified", () => {
+  it("stamps who and when on create, and audits it", async () => {
+    const p = await make("Verified On Create", { lat: 9.75, authorVerified: true });
+    expect(p.verifiedAt).toBeInstanceOf(Date);
+    expect(p.verifiedById).toBe(staffId);
+    const [audit] = (await db.select().from(auditLog).where(eq(auditLog.entityId, p.id))).filter((a) => a.action === "place.create");
+    expect((audit.after as { verifiedById: string }).verifiedById).toBe(staffId);
+  });
+
+  it("only staff can verify on create", async () => {
+    await expect(make("Guest Verified", { lat: 9.76, authorVerified: true }, { type: "guest" })).rejects.toBeInstanceOf(PlaceValidationError);
+  });
+
+  it("keeps the first date when saved as verified again, clears on false, audits and revalidates", async () => {
+    const p = await make("Verify Later", { lat: 9.77 }, approving);
+    expect(p.verifiedAt).toBeNull();
+    revalidateTag.mockClear();
+    const on = await updatePlace(p.id, { authorVerified: true }, staff);
+    expect(on.verifiedAt).toBeInstanceOf(Date);
+    expect(on.verifiedById).toBe(staffId);
+    expect(revalidateTag).toHaveBeenCalledWith(`destination:${destinationSlug}`, { expire: 0 });
+
+    const again = await updatePlace(p.id, { authorVerified: true, tip: "Ask for the window seat" }, staff);
+    expect(again.verifiedAt!.getTime()).toBe(on.verifiedAt!.getTime());
+
+    const off = await updatePlace(p.id, { authorVerified: false }, staff);
+    expect(off.verifiedAt).toBeNull();
+    expect(off.verifiedById).toBeNull();
+    const audits = (await db.select().from(auditLog).where(eq(auditLog.entityId, p.id))).filter((a) => a.action === "place.update");
+    expect(audits.some((a) => (a.after as Record<string, unknown>).verifiedAt === null && (a.before as Record<string, unknown>).verifiedById === staffId)).toBe(true);
+  });
+
+  it("refuses verification outside the staff member's scope", async () => {
+    const p = await make("Verify Scope", { lat: 9.78 });
+    const moderator: StaffActor = { ...staff, role: "moderator", scopedDestinationIds: [otherDestinationId] };
+    await expect(updatePlace(p.id, { authorVerified: true }, moderator)).rejects.toBeInstanceOf(PlacePermissionError);
   });
 });

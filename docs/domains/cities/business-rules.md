@@ -22,7 +22,8 @@
 - **Deactivating a destination** hides it and all its places at once (the action expires its public tag).
 - **Renaming a category** in admin updates place labels that come from the database (`placeCategoryName` on cards, the place line and "Nearby") and the filter chips; the shared-plan page still uses the static list in `web/src/lib/categories.ts` (`categoryName`). A category with a slug outside the 10 launch slugs gets the map-pin fallback icon (`CategoryIcon`).
 - **Re-running the seed** only inserts missing destinations; it never changes existing rows.
-- The plan's launch list also names Quezon City, Pasig, Davao City and Iloilo City; they are not in the reference seed. Admin adds them.
+- The reference seed is the 25 densest Luzon and Visayas cities (2026-12-26). Other places (Davao City, Iloilo City, Cebu City, Baguio, islands, resort towns) are not seeded; admin adds them. Mindanao is deliberately out for now.
+- Destinations removed from the reference list are never deleted by the seed; hide them in admin if a database still has them.
 - `center` is stored and returned but no visitor screen uses it yet (no map view).
 
 ## Open questions

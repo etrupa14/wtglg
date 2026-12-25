@@ -1,71 +1,129 @@
 "use client";
 
-import { createContext, useActionState, useContext, useState, type ReactNode } from "react";
+import { createContext, useActionState, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
-import { AlertCircle, Check } from "lucide-react";
+import Link from "next/link";
+import { AlertCircle, Check, ChevronDown } from "lucide-react";
 import { idle, type ActionState } from "@/app/admin/_lib/form";
 
 type Action = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 
 const FormState = createContext<ActionState>(idle);
 
+type Next = { href: string; label: string };
+
 /**
  * A visitor-facing form wired to a server action. Shows field errors and keeps what was typed when the
- * server rejects it; on success it swaps to the success panel, whose button starts a fresh form.
+ * server rejects it (focus goes to the first problem); on success it swaps to a thank-you panel with a next step.
  */
-export function PublicForm({ action, children, successTitle, successText, againLabel }: { action: Action; children: ReactNode; successTitle: string; successText: string; againLabel: string }) {
+export function PublicForm({
+  action,
+  children,
+  successTitle,
+  successText,
+  againLabel,
+  submitLabel = "Send for review",
+  next,
+}: {
+  action: Action;
+  children: ReactNode;
+  successTitle: string;
+  successText: string;
+  againLabel: string;
+  submitLabel?: string;
+  next?: Next;
+}) {
   const [round, setRound] = useState(0);
   return (
-    <FormBody key={round} action={action} success={<SuccessPanel title={successTitle} text={successText} againLabel={againLabel} again={() => setRound((r) => r + 1)} />}>
+    <FormBody
+      key={round}
+      action={action}
+      submitLabel={submitLabel}
+      success={<SuccessPanel title={successTitle} text={successText} againLabel={againLabel} again={() => setRound((r) => r + 1)} next={next} />}
+    >
       {children}
     </FormBody>
   );
 }
 
-function FormBody({ action, children, success }: { action: Action; children: ReactNode; success: ReactNode }) {
+function FormBody({ action, children, success, submitLabel }: { action: Action; children: ReactNode; success: ReactNode; submitLabel: string }) {
   const [state, formAction] = useActionState(action, idle);
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!state.fieldErrors || !Object.keys(state.fieldErrors).length) return;
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [state]);
   if (state.ok) return <>{success}</>;
   return (
     <FormState value={state}>
-      <form action={formAction} className="sg-form" noValidate>
+      <form action={formAction} className="fm" noValidate ref={formRef}>
         {children}
         {/* Honeypot: invisible to people, tempting to bots. */}
-        <div className="sg-hp" aria-hidden>
+        <div className="fm-hp" aria-hidden>
           <label>
             Leave this empty
             <input name="company" tabIndex={-1} autoComplete="off" defaultValue="" />
           </label>
         </div>
-        {state.error && (
-          <p className="error" role="alert">
-            <AlertCircle aria-hidden /> {state.error}
+        <div className="fm-bar">
+          {state.error && (
+            <p className="error" role="alert">
+              <AlertCircle aria-hidden /> {state.error}
+            </p>
+          )}
+          <Submit label={submitLabel} />
+          <p className="help fm-legal">
+            By sending you agree to our <Link href="/terms">Terms</Link>. <Link href="/privacy">Privacy policy</Link>
           </p>
-        )}
-        <Submit />
+        </div>
       </form>
     </FormState>
   );
 }
 
-function Submit() {
+function Submit({ label }: { label: string }) {
   const { pending } = useFormStatus();
   return (
-    <button type="submit" className="btn btn-plan sg-submit" disabled={pending}>
-      {pending ? "Sending…" : "Send for review"}
+    <button type="submit" className="btn btn-plan" disabled={pending}>
+      {pending ? "Sending…" : label}
     </button>
   );
 }
 
-function SuccessPanel({ title, text, again, againLabel }: { title: string; text: string; again: () => void; againLabel: string }) {
+function SuccessPanel({ title, text, again, againLabel, next }: { title: string; text: string; again: () => void; againLabel: string; next?: Next }) {
   return (
-    <div className="sg-success" role="status">
-      <span className="sg-success-icon"><Check aria-hidden /></span>
-      <h2 className="sg-success-title">{title}</h2>
+    <div className="fm-success" role="status">
+      <span className="fm-success-icon">
+        <Check aria-hidden />
+      </span>
+      <h2 className="fm-success-title">{title}</h2>
       <p className="page-sub">{text}</p>
-      <div className="sg-success-actions">
-        <button type="button" className="btn btn-secondary" onClick={again}>{againLabel}</button>
+      <div className="fm-success-actions">
+        {next && (
+          <Link href={next.href} className="btn btn-plan">
+            {next.label}
+          </Link>
+        )}
+        <button type="button" className="btn btn-secondary" onClick={again}>
+          {againLabel}
+        </button>
       </div>
     </div>
+  );
+}
+
+/** One card of the form, with a heading and an optional one-line explanation. */
+export function Card({ id, title, description, children }: { id: string; title: string; description?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="fm-card" aria-labelledby={`${id}-h`} id={id === "report" ? "report" : undefined}>
+      <header className="fm-card-head">
+        <h2 className="fm-card-title" id={`${id}-h`}>
+          {title}
+        </h2>
+        {description && <p className="help">{description}</p>}
+      </header>
+      <div className="fm-card-body">{children}</div>
+    </section>
   );
 }
 
@@ -74,84 +132,191 @@ function useField(name: string, initial?: string) {
   return { error: state.fieldErrors?.[name], value: state.values?.[name] ?? initial ?? "" };
 }
 
-type FieldRender = (props: { id: string; invalid: boolean; describedBy?: string }) => ReactNode;
+type Shell = { name: string; label: ReactNode; help?: ReactNode; optional?: boolean; counter?: { length: number; max: number }; after?: ReactNode };
 
-function Field({ name, label, help, optional, children }: { name: string; label: string; help?: string; optional?: boolean; children: FieldRender }) {
-  const { error } = useField(name);
+function describedBy({ name, help, counter }: Shell, error?: string) {
+  const ids = [error ? `fm-e-${name}` : help ? `fm-h-${name}` : null, counter ? `fm-c-${name}` : null].filter(Boolean);
+  return ids.length ? ids.join(" ") : undefined;
+}
+
+/** Label above, input, then the error (which replaces the help text). */
+export function Field({ error, children, ...shell }: Shell & { error?: string; children: (p: { id: string; invalid: boolean; describedBy?: string }) => ReactNode }) {
+  const { name, label, help, optional, counter, after } = shell;
+  const over = counter && counter.length > counter.max;
+  const near = counter && !over && counter.length > counter.max * 0.9;
   return (
-    <div className="field">
-      <label className="field-label" htmlFor={`sg-${name}`}>
-        {label}
-        {optional && <span className="sg-optional"> (optional)</span>}
-      </label>
-      {children({ id: `sg-${name}`, invalid: !!error, describedBy: error ? `sg-e-${name}` : help ? `sg-h-${name}` : undefined })}
-      {help && !error && <p className="help" id={`sg-h-${name}`}>{help}</p>}
-      {error && (
-        <p className="error" id={`sg-e-${name}`}>
+    <div className="fm-field">
+      <div className="fm-label-row">
+        <label className="fm-label" htmlFor={`fm-${name}`}>
+          {label}
+          {optional && <span className="fm-optional">Optional</span>}
+        </label>
+        {counter && (
+          <span id={`fm-c-${name}`} className={over ? "fm-counter fm-counter-over" : near ? "fm-counter fm-counter-near" : "fm-counter"}>
+            {counter.length} / {counter.max}
+          </span>
+        )}
+      </div>
+      {children({ id: `fm-${name}`, invalid: !!error, describedBy: describedBy(shell, error) })}
+      {after}
+      {error ? (
+        <p className="error" id={`fm-e-${name}`}>
           <AlertCircle aria-hidden /> {error}
         </p>
-      )}
+      ) : help ? (
+        <p className="help" id={`fm-h-${name}`}>
+          {help}
+        </p>
+      ) : null}
     </div>
   );
 }
 
-type TextProps = { name: string; label: string; help?: string; optional?: boolean; initial?: string } & Omit<React.ComponentProps<"input">, "name" | "defaultValue" | "children">;
+type TextProps = { name: string; label: ReactNode; help?: ReactNode; optional?: boolean; initial?: string; after?: ReactNode } & Omit<React.ComponentProps<"input">, "name" | "defaultValue" | "children">;
 
-export function TextInput({ name, label, help, optional, initial, ...rest }: TextProps) {
-  const { value } = useField(name, initial);
-  return (
-    <Field name={name} label={label} help={help} optional={optional}>
-      {(p) => <input {...rest} id={p.id} name={name} className="input" defaultValue={value} key={value} aria-invalid={p.invalid || undefined} aria-describedby={p.describedBy} />}
-    </Field>
-  );
+export function TextInput({ name, label, help, optional, initial, after, ...rest }: TextProps) {
+  const { value, error } = useField(name, initial);
+  // Keyed by value: a failed submit puts back what was typed.
+  return <TextInputInner key={value} {...{ name, label, help, optional, after, error, value }} rest={rest} />;
 }
 
-export function TextArea({ name, label, help, optional, initial, rows = 4, maxLength }: { name: string; label: string; help?: string; optional?: boolean; initial?: string; rows?: number; maxLength?: number }) {
-  const { value } = useField(name, initial);
+function TextInputInner({ name, label, help, optional, after, error, value, rest }: Omit<TextProps, "initial"> & { error?: string; value: string; rest: Omit<React.ComponentProps<"input">, "name" | "defaultValue" | "children"> }) {
+  const [length, setLength] = useState(value.length);
+  const max = typeof rest.maxLength === "number" ? rest.maxLength : undefined;
+  const counter = max && max >= 100 ? { length, max } : undefined;
   return (
-    <Field name={name} label={label} help={help} optional={optional}>
-      {(p) => <textarea id={p.id} name={name} className="input sg-textarea" rows={rows} maxLength={maxLength} defaultValue={value} key={value} aria-invalid={p.invalid || undefined} aria-describedby={p.describedBy} />}
-    </Field>
-  );
-}
-
-export function SelectInput({ name, label, options, placeholder, initial }: { name: string; label: string; options: readonly { value: string; label: string }[]; placeholder: string; initial?: string }) {
-  const { value } = useField(name, initial);
-  return (
-    <Field name={name} label={label}>
+    <Field name={name} label={label} help={help} optional={optional} error={error} counter={counter} after={after}>
       {(p) => (
-        <select id={p.id} name={name} className="input" defaultValue={value} key={value} aria-invalid={p.invalid || undefined} aria-describedby={p.describedBy}>
-          <option value="">{placeholder}</option>
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
+        <input
+          {...rest}
+          id={p.id}
+          name={name}
+          className="input fm-input"
+          defaultValue={value}
+          onChange={(e) => setLength(e.target.value.length)}
+          aria-invalid={p.invalid || undefined}
+          aria-describedby={p.describedBy}
+        />
       )}
     </Field>
   );
 }
 
-export function RadioGroup({ name, legend, options, initial }: { name: string; legend: string; options: readonly { value: string; label: string }[]; initial?: string }) {
+type AreaProps = { name: string; label: ReactNode; help?: ReactNode; optional?: boolean; initial?: string; rows?: number; maxLength?: number; placeholder?: string };
+
+export function TextArea({ name, label, help, optional, initial, rows = 4, maxLength, placeholder }: AreaProps) {
+  const { value, error } = useField(name, initial);
+  return <TextAreaInner key={value} {...{ name, label, help, optional, rows, maxLength, placeholder, error, value }} />;
+}
+
+function TextAreaInner({ name, label, help, optional, rows, maxLength, placeholder, error, value }: Omit<AreaProps, "initial"> & { error?: string; value: string }) {
+  const [length, setLength] = useState(value.length);
+  return (
+    <Field name={name} label={label} help={help} optional={optional} error={error} counter={maxLength ? { length, max: maxLength } : undefined}>
+      {(p) => (
+        <textarea
+          id={p.id}
+          name={name}
+          className="input fm-textarea"
+          rows={rows}
+          placeholder={placeholder}
+          defaultValue={value}
+          onChange={(e) => setLength(e.target.value.length)}
+          aria-invalid={p.invalid || undefined}
+          aria-describedby={p.describedBy}
+        />
+      )}
+    </Field>
+  );
+}
+
+export function SelectInput({ name, label, options, placeholder, initial, help }: { name: string; label: ReactNode; options: readonly { value: string; label: string }[]; placeholder: string; initial?: string; help?: ReactNode }) {
   const { value, error } = useField(name, initial);
   return (
-    <fieldset className="sg-radios" key={value}>
-      <legend className="field-label">{legend}</legend>
-      {options.map((o) => (
-        <label key={o.value} className="check">
-          <input type="radio" name={name} value={o.value} defaultChecked={value === o.value} />
-          <span>{o.label}</span>
-        </label>
-      ))}
-      {error && (
-        <p className="error">
+    <Field name={name} label={label} help={help} error={error}>
+      {(p) => (
+        <div className="fm-select">
+          <select id={p.id} name={name} className="input fm-input" defaultValue={value} key={value} aria-invalid={p.invalid || undefined} aria-describedby={p.describedBy}>
+            <option value="">{placeholder}</option>
+            {options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown aria-hidden />
+        </div>
+      )}
+    </Field>
+  );
+}
+
+type Option = { value: string; label: string; body?: string; icon?: ReactNode };
+
+/**
+ * Pick one. `chips` for short names, `cards` for options that need a sentence. Native radios, so arrow keys work.
+ * `onChange` hears the picked value (the report form shows more fields for some reasons).
+ */
+export function RadioGroup({
+  name,
+  legend,
+  options,
+  initial,
+  onChange,
+  variant = "cards",
+  help,
+  hideLegend,
+}: {
+  name: string;
+  legend: ReactNode;
+  options: readonly Option[];
+  initial?: string;
+  onChange?: (value: string) => void;
+  variant?: "chips" | "cards";
+  help?: ReactNode;
+  /** The card heading already says it: keep the legend for screen readers only. */
+  hideLegend?: boolean;
+}) {
+  const { value, error } = useField(name, initial);
+  const describedBy = error ? `fm-e-${name}` : help ? `fm-h-${name}` : undefined;
+  return (
+    <fieldset className="fm-field fm-fieldset" key={value} aria-describedby={describedBy} onChange={onChange ? (e) => (e.target instanceof HTMLInputElement ? onChange(e.target.value) : undefined) : undefined}>
+      <legend className={hideLegend ? "live" : "fm-label"}>{legend}</legend>
+      <div className={variant === "chips" ? "fm-chips" : "fm-choices"}>
+        {options.map((o, i) =>
+          variant === "chips" ? (
+            <label key={o.value} className="fm-chip">
+              <input type="radio" name={name} value={o.value} defaultChecked={value === o.value} className="fm-choice-input" aria-invalid={error && i === 0 ? true : undefined} />
+              <span>{o.label}</span>
+            </label>
+          ) : (
+            <label key={o.value} className="fm-pick fm-pick-compact">
+              <input type="radio" name={name} value={o.value} defaultChecked={value === o.value} aria-invalid={error && i === 0 ? true : undefined} />
+              <span className="fm-pick-text">
+                <span className="fm-pick-title">{o.label}</span>
+                {o.body && <span className="fm-pick-body">{o.body}</span>}
+              </span>
+              <span className="fm-pick-tick" aria-hidden>
+                <Check />
+              </span>
+            </label>
+          ),
+        )}
+      </div>
+      {error ? (
+        <p className="error" id={`fm-e-${name}`}>
           <AlertCircle aria-hidden /> {error}
         </p>
-      )}
+      ) : help ? (
+        <p className="help" id={`fm-h-${name}`}>
+          {help}
+        </p>
+      ) : null}
     </fieldset>
   );
 }
 
-/** The form's current state, for children that keep their own (the location picker). */
+/** The form's current state, for children that keep their own (the location picker, the photo picker). */
 export function useFormState() {
   return useContext(FormState);
 }

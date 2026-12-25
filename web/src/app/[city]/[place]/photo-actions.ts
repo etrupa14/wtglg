@@ -1,7 +1,7 @@
 "use server";
 
 import { headers } from "next/headers";
-import { ensureGuest } from "@/lib/guests/session";
+import { ensureGuestWithinLimit } from "@/lib/guests/session";
 import { confirmPhotoUploaded, requestGuestPhotoUpload } from "@/lib/photos/intake";
 import { failure, parseUploadInput } from "@/lib/photos/result";
 import { clientIp, createRateLimiter } from "@/lib/rate-limit";
@@ -18,9 +18,10 @@ export async function requestPhotoUpload(raw: unknown): Promise<RequestUploadRes
   try {
     const input = parseUploadInput(raw, { allowCredit: false });
     if (!input) return { ok: false, code: "invalid" };
-    if (!perIp.allow(clientIp(await headers()))) return { ok: false, code: "rate_limited" };
-    const guestId = await ensureGuest();
-    if (!perGuest.allow(guestId)) return { ok: false, code: "rate_limited" };
+    const ip = clientIp(await headers());
+    if (!perIp.allow(ip)) return { ok: false, code: "rate_limited" };
+    const guestId = await ensureGuestWithinLimit(ip);
+    if (!guestId || !perGuest.allow(guestId)) return { ok: false, code: "rate_limited" };
     return { ok: true, ...(await requestGuestPhotoUpload(input, guestId)) };
   } catch (err) {
     return failure(err);
@@ -31,7 +32,8 @@ export async function requestPhotoUpload(raw: unknown): Promise<RequestUploadRes
 export async function confirmPhotoUpload(photoId: unknown): Promise<ConfirmUploadResult> {
   try {
     if (typeof photoId !== "string") return { ok: false, code: "invalid" };
-    const guestId = await ensureGuest();
+    const guestId = await ensureGuestWithinLimit(clientIp(await headers()));
+    if (!guestId) return { ok: false, code: "rate_limited" };
     await confirmPhotoUploaded(photoId, { guestId });
     return { ok: true };
   } catch (err) {

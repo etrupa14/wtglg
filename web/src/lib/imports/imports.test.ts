@@ -11,7 +11,7 @@ import { createPlace } from "../places";
 import { extractIdentifiers } from "../identity";
 import type { StaffActor } from "../permissions";
 import { approveSubmission, getSubmission, listQueue } from "../submissions";
-import { ImportDuplicateUrlError, ImportForbiddenError, ImportValidationError, createImport, findImportByUrl, listImports } from ".";
+import { ImportDuplicateUrlError, ImportForbiddenError, ImportValidationError, createImport, findImportByUrl, listImports, recordPlaceSource } from ".";
 import { linksFor } from "./schemas";
 
 const run = randomUUID().slice(0, 8);
@@ -200,5 +200,41 @@ describe("queue and imports list", () => {
 describe("linksFor", () => {
   it("never emits a post link", () => {
     expect(linksFor([{ kind: "facebook_url", valueNormalized: "facebook.com/tidal" }])).toEqual(["https://facebook.com/tidal"]);
+  });
+});
+
+describe("recordPlaceSource", () => {
+  it("keeps the cleaned link for a hand-added place, reuses it for the same link, and ignores non-links", async () => {
+    const created = await createPlace({ destinationId: destA, categoryId, name: "Hand Added", lat: 9.71, lng: 126.11 }, { type: "staff", staff: admin });
+    placeIds.push(created.id);
+    const url = `https://www.facebook.com/HandAdded${run}/?mibextid=1`;
+
+    const first = await recordPlaceSource(admin, { url, placeId: created.id });
+    const second = await recordPlaceSource(admin, { url, placeId: created.id });
+    expect(first).toMatchObject({ platform: "facebook" });
+    expect(second?.importId).toBe(first?.importId);
+    const rows = await db.select().from(sourceImports).where(eq(sourceImports.url, `https://facebook.com/HandAdded${run}`));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ createdById: adminId, rawText: "", rawMedia: [] });
+    const audit = await db.select().from(auditLog).where(eq(auditLog.entityId, first!.importId));
+    expect(audit.map((a) => a.action)).toEqual(["import.place_source", "import.place_source"]);
+
+    expect(await recordPlaceSource(admin, { url: "not a link", placeId: created.id })).toBeNull();
+    await expect(recordPlaceSource({ ...admin, status: "disabled" }, { url, placeId: created.id })).rejects.toBeInstanceOf(ImportForbiddenError);
+  });
+
+  it("needs the place to exist and import.create for its destination", async () => {
+    const created = await createPlace({ destinationId: destA, categoryId, name: "Scoped Source", lat: 9.72, lng: 126.12 }, { type: "staff", staff: admin });
+    placeIds.push(created.id);
+    const url = `https://www.facebook.com/ScopedSource${run}`;
+    // A moderator scoped to another destination can't attach a source to this place...
+    await expect(recordPlaceSource(modB, { url, placeId: created.id })).rejects.toBeInstanceOf(ImportForbiddenError);
+    // ...nor to one that doesn't exist (or isn't an id at all).
+    await expect(recordPlaceSource(admin, { url, placeId: randomUUID() })).rejects.toBeInstanceOf(ImportValidationError);
+    await expect(recordPlaceSource(admin, { url, placeId: "nope" })).rejects.toBeInstanceOf(ImportValidationError);
+    expect(await db.select().from(sourceImports).where(eq(sourceImports.url, `https://facebook.com/ScopedSource${run}`))).toEqual([]);
+    // Scoped to the right destination: fine.
+    const modA: StaffActor = { ...modB, scopedDestinationIds: [destA] };
+    await expect(recordPlaceSource(modA, { url, placeId: created.id })).resolves.toMatchObject({ platform: "facebook" });
   });
 });

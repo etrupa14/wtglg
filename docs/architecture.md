@@ -6,14 +6,14 @@ How wtggrlg fits together today. The code is the source of truth; where this pag
 ## Overview
 
 One Next.js application serves both the visitor screens and the staff admin. It runs as a single container on one
-EC2 instance in Tokyo (`ap-northeast-1`), next to Postgres (with PostGIS) and Caddy. Photos go straight from the browser
+Lightsail instance in Tokyo (`ap-northeast-1`), next to Postgres (with PostGIS) and Caddy. Photos go straight from the browser
 to S3 and, once approved, are served by CloudFront. Staff sign-in emails go out through Amazon SES.
 
 ```mermaid
 flowchart LR
   B[Browser / PWA<br/>visitor or staff]
 
-  subgraph EC2["EC2 instance (Docker Compose)"]
+  subgraph LS["Lightsail instance (Docker Compose)"]
     C[Caddy<br/>HTTPS, Let's Encrypt<br/>security headers, X-Forwarded-For]
     subgraph N["Next.js server (web)"]
       P[Pages<br/>server components, 'use cache']
@@ -339,7 +339,7 @@ one cover photo per place.
 | Decision | Why |
 |---|---|
 | One Next.js app for visitors and admin | One deployable, one image, shared domain code |
-| Postgres in a container on one EC2 instance, not RDS | RDS would cost more than the server once the AWS credits end. The app only reads `DATABASE_URL`, so moving later is a config change |
+| Postgres in a container on one Lightsail instance, not RDS | RDS would cost more than the server once the AWS credits end. The app only reads `DATABASE_URL`, so moving later is a config change |
 | PostGIS + `pg_trgm` + `unaccent` | Distance queries and fuzzy, accent-insensitive name matching for duplicate detection, inside the database |
 | Drizzle ORM, SQL migrations in the repo | SQL-first, typed, handles PostGIS geometry |
 | better-auth with magic links, staff only | No passwords to manage; visitors never log in. (The plan named Auth.js; the code uses better-auth) |
@@ -357,7 +357,9 @@ one cover photo per place.
 | Community suggestions in `submissions`; staff places and all photos are moderated by their own `status` | Visitor input needs a copy of the proposed data and a decision record; staff places and photos already carry a pending → approved status, so the queue links to them instead |
 | Imports (M7) planned as paste-a-link only, no scraping | Meta's terms forbid scraping and there is no Groups API; the Philippine Data Privacy Act (RA 10173) and copyright rule out copying posts and personal data. Only place facts are kept; the source link is staff-only |
 | Caddy for HTTPS; CloudFront only for photos | Automatic certificates with no load balancer; CloudFront's free allowance covers image traffic |
-| arm64 images in GHCR, deploy over SSM with GitHub OIDC | Graviton is cheaper; no SSH port and no long-lived AWS keys |
+| Lightsail (amd64) instead of EC2 | About half the monthly cost (decided 2026-12-26, see [deployment.md](deployment.md#lightsail-vs-ec2-decision-2026-12-26)). Bundles are x86_64, so images are built amd64 natively on `ubuntu-latest` |
+| amd64 images in GHCR; the server pulls the `:production` tag (systemd timer) | No inbound deploy access: port 22 stays closed to the internet and GitHub holds no cloud credentials. The approval gate on the `production` environment controls who can move that tag |
+| Server IAM user with an S3-only key in the server `.env` | Lightsail has no instance roles. The key is created by hand, so it never enters Terraform state |
 
 ## Security and privacy
 
@@ -412,7 +414,8 @@ one cover photo per place.
 - **Imports (planned):** paste-a-link only; no scraping, no personal data from posts (RA 10173), source links staff-only.
 - **Audit trail:** staff, destination, category, place, photo and submission changes write `audit_log` entries
   (guest actions as actor `guest`); `/admin/places/<id>` shows a place's last 50 entries.
-- **Infrastructure:** no SSH (SSM only), IMDSv2 required, encrypted EBS and S3, public access blocked on buckets, S3
+- **Infrastructure:** no inbound deploy path (the server pulls), port 22 reachable only by the Lightsail browser SSH client, a
+  server IAM user limited to the two buckets, public access blocked on buckets, encrypted S3, S3
   versioning on the photos bucket (old versions kept 30 days) and the backups bucket (14 days), server `.env` set to
   mode 600 on every deploy. See [deployment.md](deployment.md#security-and-repository-settings).
 - **Visitors are anonymous:** there are no visitor accounts or visitor emails; the only visitor identifier is the guest

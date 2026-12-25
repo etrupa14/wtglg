@@ -1,13 +1,30 @@
 "use server";
 
+import { expandMapsLink } from "@/lib/maps-links";
 import { headers } from "next/headers";
 import { failed, type ActionState } from "@/app/admin/_lib/form";
-import { ensureGuest } from "@/lib/guests/session";
+import { ensureGuestWithinLimit } from "@/lib/guests/session";
 import { errorCode } from "@/lib/log";
-import { clientIp } from "@/lib/rate-limit";
-import { SubmissionRateLimitError, SubmissionValidationError, submitEdit, submitNewPlace, submitReport, type ReportReason } from "@/lib/submissions";
+import { clientIp, createRateLimiter } from "@/lib/rate-limit";
+import { SubmissionRateLimitError, SubmissionValidationError, isRequestReason, submitEdit, submitNewPlace, submitReport, type Relationship, type ReportReason } from "@/lib/submissions";
 
 const THANKS: ActionState = { ok: true };
+
+// Every action costs something before the service's own limits run: a database write for a new guest, an outbound
+// fetch to expand a Maps link. So this cap comes first, per client address (IPv6 by /64). Process-local, like the others.
+const actionLimiter = createRateLimiter({ windowMs: 60 * 60_000, max: 30 });
+
+/**
+ * Admission for one submission: the per-IP caps, then the guest. Throws SubmissionRateLimitError when over.
+ * Must run before `expandMapsLink` or anything else that does work for the request.
+ */
+async function admit(): Promise<{ guestId: string; ip: string }> {
+  const ip = clientIp(await headers());
+  if (!actionLimiter.allow(ip)) throw new SubmissionRateLimitError();
+  const guestId = await ensureGuestWithinLimit(ip);
+  if (!guestId) throw new SubmissionRateLimitError();
+  return { guestId, ip };
+}
 
 const text = (formData: FormData, key: string) => {
   const v = formData.get(key);
@@ -31,30 +48,30 @@ function toState(err: unknown, formData: FormData, rename: Record<string, string
 }
 
 /** Pin from the "my location" button (lat/lng fields), else whatever was pasted. */
-function locationOf(formData: FormData): string | { lat: number; lng: number } {
+async function locationOf(formData: FormData): Promise<string | { lat: number; lng: number }> {
   const lat = Number(text(formData, "lat"));
   const lng = Number(text(formData, "lng"));
   if (text(formData, "lat") && text(formData, "lng") && Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
-  return text(formData, "location");
+  return expandMapsLink(text(formData, "location"));
 }
 
 export async function suggestPlace(_prev: ActionState, formData: FormData): Promise<ActionState> {
   if (isBot(formData)) return THANKS;
   try {
-    const guestId = await ensureGuest();
+    const { guestId, ip } = await admit();
     await submitNewPlace(
       {
         name: text(formData, "name"),
         destinationId: text(formData, "destinationId"),
         categoryId: text(formData, "categoryId"),
-        location: locationOf(formData),
+        location: await locationOf(formData),
         area: text(formData, "area"),
         address: text(formData, "address"),
         why: text(formData, "why"),
         links: text(formData, "links"),
       },
       guestId,
-      { ip: clientIp(await headers()) },
+      { ip },
     );
     return THANKS;
   } catch (err) {
@@ -67,12 +84,12 @@ const EDIT_FIELDS = ["name", "address", "phone", "website", "hours", "descriptio
 export async function suggestEdit(_prev: ActionState, formData: FormData): Promise<ActionState> {
   if (isBot(formData)) return THANKS;
   try {
-    const guestId = await ensureGuest();
+    const { guestId, ip } = await admit();
     const changes: Record<string, string> = {};
     for (const field of EDIT_FIELDS) if (formData.has(field)) changes[field] = text(formData, field);
-    const pin = text(formData, "location").trim();
+    const pin = (await expandMapsLink(text(formData, "location"))).trim();
     if (pin) Object.assign(changes, { location: pin });
-    await submitEdit(text(formData, "placeId"), changes, guestId, { note: text(formData, "note"), ip: clientIp(await headers()) });
+    await submitEdit(text(formData, "placeId"), changes, guestId, { note: text(formData, "note"), ip });
     return THANKS;
   } catch (err) {
     return toState(err, formData);
@@ -82,13 +99,30 @@ export async function suggestEdit(_prev: ActionState, formData: FormData): Promi
 export async function reportPlace(_prev: ActionState, formData: FormData): Promise<ActionState> {
   if (isBot(formData)) return THANKS;
   try {
-    const guestId = await ensureGuest();
-    await submitReport(text(formData, "placeId"), text(formData, "reason") as ReportReason, guestId, {
+    const { guestId, ip } = await admit();
+    const reason = text(formData, "reason") as ReportReason;
+    // Name, email and relationship only travel with a removal request; anything else ignores them.
+    const request = isRequestReason(reason)
+      ? {
+          name: text(formData, "name"),
+          email: text(formData, "email"),
+          relationship: (text(formData, "relationship") || undefined) as Relationship | undefined,
+          photos: reason === "photo_removal" ? photoChoice(text(formData, "photo")) : undefined,
+        }
+      : {};
+    await submitReport(text(formData, "placeId"), reason, guestId, {
       note: text(formData, "details"),
-      ip: clientIp(await headers()),
+      ...request,
+      ip,
     });
     return THANKS;
   } catch (err) {
-    return toState(err, formData, { note: "details" });
+    return toState(err, formData, { note: "details", photos: "photo" });
   }
+}
+
+/** The photo radio: "all", one photo id, or nothing picked. */
+function photoChoice(value: string): "all" | string[] | undefined {
+  if (!value) return undefined;
+  return value === "all" ? "all" : [value];
 }

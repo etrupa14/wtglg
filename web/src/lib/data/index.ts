@@ -12,9 +12,10 @@
  */
 import { cacheLife, cacheTag, revalidateTag } from "next/cache";
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
-import { categories, destinations, photos, places, slugRedirects } from "@/db/schema";
+import { categories, destinations, photos, placeTags, places, slugRedirects, tagGroups, tags } from "@/db/schema";
+import { groupForCategory } from "../places/tag-rules";
 import { photoSrc } from "../photos/url";
-import type { Category, CategorySlug, Destination, Photo, PhotoTone, Place } from "../types";
+import type { Category, CategorySlug, Destination, Photo, PhotoTone, Place, PlaceLabel } from "../types";
 
 export { categoryName, placeCategoryName } from "../categories";
 
@@ -96,7 +97,7 @@ const toPhoto = (row: PhotoRow, index: number): Photo => ({
   status: "approved",
 });
 
-function toPlace({ place, destinationSlug, categorySlug, categoryName }: PlaceRow, placePhotos: PhotoRow[]): Place {
+function toPlace({ place, destinationSlug, categorySlug, categoryName }: PlaceRow, placePhotos: PhotoRow[], labels: PlaceLabel[]): Place {
   return {
     id: place.id,
     slug: place.slug,
@@ -104,7 +105,13 @@ function toPlace({ place, destinationSlug, categorySlug, categoryName }: PlaceRo
     name: place.name,
     category: categorySlug as CategorySlug,
     categoryName,
-    tags: [...(place.isHiddenGem ? (["gem"] as const) : []), ...(place.isCommunityPick ? (["community"] as const) : [])],
+    tags: [
+      ...(place.verifiedAt ? (["verified"] as const) : []),
+      ...(place.isHiddenGem ? (["gem"] as const) : []),
+      ...(place.isCommunityPick ? (["community"] as const) : []),
+    ],
+    labels,
+    verifiedAt: place.verifiedAt?.toISOString(),
     status: place.status,
     location: { lat: place.location.y, lng: place.location.x },
     area: place.area,
@@ -118,7 +125,7 @@ function toPlace({ place, destinationSlug, categorySlug, categoryName }: PlaceRo
 
 export type PlaceRef = { destinationSlug: string; slug: string };
 
-/** Approved places in active destinations, with their approved photos (cover first). Two queries, no N+1. */
+/** Approved places in active destinations, with their approved photos (cover first) and tags. Three queries, no N+1. */
 async function queryPublicPlaces(
   db: Db,
   destinationSlug?: string,
@@ -157,9 +164,35 @@ async function queryPublicPlaces(
     .orderBy(desc(photos.isCover), asc(photos.sortOrder), asc(photos.createdAt));
   const byPlace = Map.groupBy(photoRows, (p) => p.placeId);
 
+  // Active tags only (retired ones stay on places but aren't shown); each under the group that applies to the place's category.
+  const [tagRows, groupRows] = await Promise.all([
+    db
+      .select({ placeId: placeTags.placeId, slug: tags.slug, label: tags.label, groupId: tags.groupId, alsoInGroupIds: tags.alsoInGroupIds, sortOrder: tags.sortOrder })
+      .from(placeTags)
+      .innerJoin(tags, eq(placeTags.tagId, tags.id))
+      .where(
+        and(
+          inArray(
+            placeTags.placeId,
+            rows.map((r) => r.place.id),
+          ),
+          eq(tags.active, true),
+        ),
+      ),
+    db.select().from(tagGroups),
+  ]);
+  const groupsById = new Map(groupRows.map((g) => [g.id, g]));
+  const tagsByPlace = Map.groupBy(tagRows, (t) => t.placeId);
+  const labelsFor = (placeId: string, categoryId: string): PlaceLabel[] =>
+    (tagsByPlace.get(placeId) ?? [])
+      .map((t) => ({ t, g: groupForCategory(t, groupsById, categoryId) }))
+      .filter((x): x is { t: (typeof tagRows)[number]; g: (typeof groupRows)[number] } => Boolean(x.g))
+      .sort((a, b) => a.g.sortOrder - b.g.sortOrder || a.t.sortOrder - b.t.sortOrder || a.t.label.localeCompare(b.t.label))
+      .map(({ t, g }) => ({ slug: t.slug, label: t.label, group: g.label, groupSlug: g.slug, single: g.single, scoped: g.categoryIds.length > 0 }));
+
   // Places with a real photo come first: the list sells with pictures.
   return rows
-    .map((r) => toPlace(r, byPlace.get(r.place.id) ?? []))
+    .map((r) => toPlace(r, byPlace.get(r.place.id) ?? [], labelsFor(r.place.id, r.place.categoryId)))
     .sort((a, b) => Number(!a.photos[0]?.src) - Number(!b.photos[0]?.src));
 }
 

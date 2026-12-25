@@ -179,3 +179,12 @@ Public data is cached with `"use cache"` and tags. `setPhotoStatus` and `setCove
 ## 6. Sample photos (dev data)
 
 `node web/scripts/fetch-sample-photos.mjs` searches Wikimedia Commons per sample place slug (JPEG only, ≥800 px wide, skips maps/logos/flags), keeps up to 3, and writes `web/src/lib/data/sample-photos.json` (thumbnail URL, ratio, author, licence, file page). `web/scripts/seed.ts` inserts them as **approved** photos with `storage_key` = the absolute Commons URL, width 1000, first one as cover, `credit` = `author (licence)`, `source_url` = Commons file page. `publicPhotoUrl` returns absolute keys unchanged, so they are hotlinked, not copied to S3.
+
+
+## 5. Batch upload and management (staff)
+
+- **Upload:** `/admin/places/<id>/photos` uses `BatchPhotoUploader`: choose or drop up to 30 files, each prepared in the browser one at a time, then sent three at a time with `runUpload` (request -> PUT -> confirm). A failed file shows its error and Retry (a failed confirm after a good PUT repeats only the confirm). After confirm the row shows "Processing" while the browser polls `photoProgressAction` every 2 s; it ends as Published, Ready for review, or (after 3 min) "still processing".
+- **Publish when ready:** request carries `publishWhenReady` -> `photos.approve_on_process = true` (permission checked) -> `processPhoto` writes the variants -> `publishWhenReady(photoId)` loads the uploader, calls `setPhotoStatus(approved)` (second permission check, publish, audit) -> `setCoverIfNone` for the first one of a place with no main photo.
+- **Grid:** `ManagePhotos` lists photos in public order with a status chip, a "Main photo" star and a checkbox. The selection bar calls `batchPhotoStatusAction` (max 50, per-photo results). "Make main" calls `setCoverPhoto`; reordering (arrows or pointer drag) calls `reorderPhotosAction` once per move.
+- **Worker note (dev):** pg-boss workers start in `instrumentation.ts` and keep the code they loaded; after changing `intake.ts`, restart the dev server (touching `next.config.ts` does it) or the job runs old code.
+- **Editor:** the place edit page shows the main photo thumbnail (or "No main photo yet") linking to the photos page.

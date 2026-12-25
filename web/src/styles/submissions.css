@@ -11,36 +11,9 @@
   .sg-long { display: inline; }
 }
 
-/* ---------- Public form ---------- */
+/* ---------- Public form (fields and cards: forms.css) ---------- */
 .sg-page { max-width: 640px; padding-bottom: var(--space-12); }
-.sg-note { background: var(--violet-tint); margin-bottom: var(--space-6); }
-.sg-note svg { color: var(--violet); }
 .sg-loading { min-height: 240px; }
-.sg-form { display: flex; flex-direction: column; gap: var(--space-5); }
-.sg-form .input:focus, .sg-form .check input:focus-visible { outline-color: var(--violet); }
-.sg-form .check input { accent-color: var(--violet); }
-.sg-textarea { height: auto; min-height: 96px; padding: var(--space-3) var(--space-4); resize: vertical; }
-.sg-optional { font-weight: 400; color: var(--ink-muted); }
-.sg-submit { width: 100%; }
-.sg-hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
-
-.sg-where { gap: var(--space-3); }
-.sg-locate { align-self: flex-start; color: var(--violet); border-color: var(--violet); }
-.sg-pin { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--violet-tint); color: var(--ink); font: 600 14px/20px var(--font-sans); }
-.sg-pin svg { width: 18px; height: 18px; color: var(--violet); flex: none; }
-.sg-pin-clear { width: 32px; height: 32px; margin-left: auto; }
-.sg-pin-clear svg { width: 16px; height: 16px; color: var(--ink); }
-
-.sg-radios { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; border: 0; }
-.sg-stack { display: flex; flex-direction: column; gap: var(--space-6); }
-.sg-card { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-xl); }
-.sg-h2 { margin: 0; font: 700 20px/28px var(--font-sans); color: var(--ink); }
-
-.sg-success { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-8) var(--space-4); text-align: center; }
-.sg-success-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--radius-pill); background: var(--violet-tint); color: var(--violet); }
-.sg-success-icon svg { width: 28px; height: 28px; }
-.sg-success-title { margin: 0; font: 800 24px/32px var(--font-sans); letter-spacing: -0.02em; color: var(--ink); }
-.sg-success-actions { margin-top: var(--space-3); }
 
 /* ---------- Staff queue ---------- */
 .sq-tabs { display: flex; gap: var(--space-1); flex-wrap: wrap; border-bottom: 1px solid var(--border); }
@@ -83,3 +56,8 @@
 .sq-apply { display: grid; grid-template-columns: auto 1fr; gap: var(--space-3); align-items: center; }
 .sq-textarea { height: auto; min-height: 72px; padding: var(--space-3) var(--space-4); resize: vertical; }
 .sq-status-on { font-weight: 800; }
+
+/* ---------- Staff: photo removal requests ---------- */
+.sq-photo-pick { display: flex; flex-direction: column; gap: var(--space-3); margin: 0 0 var(--space-4); padding: 0; border: 0; }
+.sq-photo-option { display: flex; align-items: center; gap: var(--space-3); }
+.sq-photo-option img { width: 64px; height: 64px; object-fit: cover; border-radius: var(--radius-md); flex: none; }

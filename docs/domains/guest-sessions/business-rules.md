@@ -7,7 +7,7 @@
 | BR-3 | The guest cookie `wtg_guest` holds only a random v4 UUID (the `guests.id`): httpOnly, SameSite=Lax, Secure in production, path `/`, 1 year. It is not signed; it is unguessable and only valid if a `guests` row with that id exists. | `web/src/lib/guests/session.ts` | Simple and enough for anonymous ownership |
 | BR-4 | The server never trusts a guest id from the client (form fields, action arguments, localStorage); it always comes from the cookie. | `syncPlansAction`, `photo-actions.ts`, `suggest/actions.ts` | Ownership and rate limits can't be spoofed by editing a request |
 | BR-5 | A cookie that is malformed or points at no `guests` row is ignored; `ensureGuest()` then creates a fresh guest and overwrites the cookie. | `lookup` in `session.ts` | — |
-| BR-6 | `last_seen_at` is updated each time `ensureGuest()` finds an existing guest (i.e. on attributed writes, not on page views). | `ensureGuest()` | Basis for future retention |
+| BR-6 | `last_seen_at` is updated each time `ensureGuest()` finds an existing guest (attributed writes), and when the visitor opens their plans (`touchGuest()`, at most once a day). | `ensureGuest()`, `touchGuest()` in `web/src/lib/guests/session.ts`; called from `syncPlansAction` | Basis for the 12-month inactivity purge (`lib/jobs/retention.ts`) |
 | BR-7 | Per-guest limits: plan writes 60/min (process-local), photo upload requests 10/hour (process-local), community submissions 5 per rolling 24 h (counted in the database, so it survives restarts; invalid attempts don't count). | `writeLimiter` in `lib/plans/server.ts`; `perGuest` in `photo-actions.ts`; `checkLimits` in `lib/submissions/service.ts` | Abuse limits without accounts |
 | BR-8 | Per-IP limits back up the guest limits, because clearing cookies mints a new guest: new guests from plan sync 20 per 10 min, photo upload requests 10/hour, submissions 20/day. IP = first `x-forwarded-for` value set by Caddy. All process-local. | `newGuestLimiter`, `perIp`, `ipLimiter`; `clientIp` in `lib/rate-limit.ts` | A cookie-clearing bot still hits the IP cap |
 | BR-9 | Honeypot hits (hidden `company` field) on the suggest-a-place and suggest-an-edit forms return "thanks" before any guest is created. The report form has no honeypot. | `isBot` in `web/src/app/suggest/actions.ts` | Bots don't create guest rows |
@@ -29,6 +29,6 @@
 
 ## Open questions
 
-- Retention: purge guests (and their plans) by `last_seen_at`?
+- Retention: done — guests inactive 12 months are purged daily with their plans (decided 2026-12-26).
 - Cookie consent / privacy notice for a 1-year identifier cookie?
 - Move the process-local limits to a shared store if the app runs on more than one instance?

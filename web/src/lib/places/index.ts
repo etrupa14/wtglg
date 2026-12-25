@@ -16,3 +16,4 @@ export {
   type UpdatePlacePatch,
 } from "./service";
 export type { CreateActor } from "./db";
+export { listTagGroups, placeTagSlugs, TagValidationError, type GroupTag, type TagGroupWithTags } from "./tags";

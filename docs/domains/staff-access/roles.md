@@ -2,8 +2,8 @@
 
 | Role | Access | What they see | Restrictions |
 |---|---|---|---|
-| Admin (`role = admin`, `status = active`) | All admin screens and all actions | Nav: Queue, Photos, Places, Destinations, Categories, Staff | Can't change their own role or disable themselves, and the last active admin can't be demoted or disabled. Never limited by `staff_scopes` |
-| Moderator (`role = moderator`, `status = active`) | Content work: places, photos, queue | Nav: Queue, Photos, Places | Admin-only pages return 404. Limited to scoped destinations once `staff_scopes` rows exist (none today = all destinations); a scoped moderator is denied any check that doesn't name the destination |
+| Admin (`role = admin`, `status = active`) | All admin screens and all actions | Nav: Places, Review; Settings gear → Destinations, Categories, Staff | Can't change their own role or disable themselves, and the last active admin can't be demoted or disabled. Never limited by `staff_scopes` |
+| Moderator (`role = moderator`, `status = active`) | Content work: places, photos, queue | Nav: Places, Review | Admin-only pages return 404. Limited to scoped destinations once `staff_scopes` rows exist (none today = all destinations); a scoped moderator is denied any check that doesn't name the destination |
 | Invited staff (`status = invited`) | Can request and use a sign-in link | — (becomes active on first sign-in) | `can()` denies everything while invited |
 | Disabled staff (`status = disabled`) | None | Sign-in form behaves as for any address, but no email arrives | No link sent, no session created, existing sessions deleted when disabled |
 | Visitor / guest | Public app only | — | No staff row → no link; `/admin/*` redirects to sign-in |
@@ -58,7 +58,8 @@ Scopes can never grant an admin-only action.
 | `/admin/destinations`, its actions | `destination.manage` |
 | `/admin/categories`, its actions | `category.manage` |
 | `/admin/staff`, its actions | `staff.manage` (page/action) and again inside `inviteStaff` / `changeRole` / `setDisabled` |
-| Nav links | Filtered in `AdminShell`: `canAnywhere()` for Queue, Photos and Places, `can()` for Destinations, Categories, Staff |
+| Add a place | MVP: `/admin/places/new` takes a Facebook Page link first (any staff with `place.edit`); "Publish" only with `place.approve`. Imports (`/admin/imports`) and manual add are hidden for now. |
+| Nav links | Filtered in `AdminShell`: `canAnywhere()` for Places and Review, `can()` for the Settings gear and the links on `/admin/settings`. `/admin/queue`, `/admin/photos` and `/admin/imports` still work but are no longer in the nav; `/admin/review` lists all of them in one place |
 | Place service | Every function takes the `StaffActor` and checks `can()` for the place's destination (`PlacePermissionError`) — `web/src/lib/places/service.ts` |
 | Photo services | Checked inside `web/src/lib/photos/intake.ts` and `admin.ts` with the place's `destinationId` (`photo.approve`, `place.edit`) |
 | Submission review | `web/src/lib/submissions/review.ts` (`SubmissionForbiddenError`) |

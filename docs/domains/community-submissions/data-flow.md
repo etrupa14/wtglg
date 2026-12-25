@@ -49,9 +49,10 @@ Limits are checked after validation, so a typo doesn't use up the allowance. The
 
 ## 3. Guest reports a problem
 
-1. Same page, second form: reason (`closed`, `duplicate`, `inappropriate`, `other`) and details (required for `other`).
-2. `reportPlace` → `submitReport`: the place must be approved. If this guest already has a **pending** report for the same place and reason, its id is returned and nothing new is stored (no limit consumed).
-3. Otherwise limits, then insert `kind = report`, payload `{ reason, note }` + audit.
+1. Same page, second form ("Report a problem or ask us to remove something"): reason and details (required for `other`). Reasons: `owner_unlist`, `photo_removal`, `wrong_info`, `closed`, `duplicate`, `inappropriate`, `other`.
+2. For `owner_unlist` / `photo_removal` the form expands: relationship radio, for photos a radio grid of the place's approved photos plus "All photos", name, email, and a note on why we ask and how long we keep it. Arriving via a "Request removal" / "Own this place?" link (`&reason=…#report`) shows this form first with the reason preselected.
+3. `reportPlace` → `submitReport`: the place must be approved; named photos must be approved photos of that place. If this guest already has a **pending** report for the same place and reason (and the same photos), its id is returned and nothing new is stored (no limit consumed).
+4. Otherwise limits, then insert `kind = report`, payload `{ reason, note, requester?, photos? }` + audit (audit holds only `{ kind, placeId }`).
 
 ## 4. Staff decision
 
@@ -71,7 +72,8 @@ sequenceDiagram
   else approve edit
     R->>P: updatePlace(ticked/adjusted changes)
   else approve report
-    R->>P: hidePlace (only if "Also hide this place" ticked)
+    R->>P: hidePlace (if ticked; pre-ticked for owner_unlist)
+    R->>P: setPhotoStatus(rejected) for each ticked photo (photo_removal)
   else merge new_place
     R->>P: fill empty description/area/address on target
     R->>DB: add link identifiers to target (skip ones owned elsewhere)

@@ -1,6 +1,8 @@
 /**
  * SAMPLE data for tests and CI only: places and their Wikimedia Commons photos.
- * Run with `npm run db:seed:sample`, after `npm run db:seed` (destinations and categories must exist).
+ * Run with `npm run db:seed:sample`, after `npm run db:seed` (reference destinations and categories must exist).
+ * Also inserts the SAMPLE destinations the sample places need that are not reference cities (siargao, el-nido,
+ * cebu-city, baguio, taguig-bgc; see `sampleDestinations`), only if missing.
  * Refuses to run when NODE_ENV=production unless `--allow-production` is passed.
  * Upserts by slug. Moderation state is left alone on re-runs (status, publishedAt).
  * Remove it again with `npm run db:remove-sample`.
@@ -10,7 +12,7 @@
  */
 import { and, eq } from "drizzle-orm";
 import { categories, destinations, photos, places } from "../src/db/schema";
-import { places as samplePlaces } from "../src/lib/data/sample";
+import { sampleDestinations, places as samplePlaces } from "../src/lib/data/sample";
 import { normalizeAddress, normalizeName } from "../src/lib/identity";
 import { client, db } from "./connect";
 
@@ -24,6 +26,24 @@ const PHOTO_WIDTH = 1000;
 
 async function seed() {
   const now = Date.now();
+
+  const insertedDestinations = await db
+    .insert(destinations)
+    .values(
+      sampleDestinations.map((d, i) => ({
+        slug: d.slug,
+        name: d.name,
+        kind: d.kind,
+        province: d.province,
+        islandGroup: d.islandGroup,
+        center: { x: d.center.lng, y: d.center.lat },
+        tagline: d.tagline,
+        isActive: d.isActive,
+        sortOrder: 1000 + i, // after the reference cities
+      })),
+    )
+    .onConflictDoNothing({ target: destinations.slug })
+    .returning({ id: destinations.id });
 
   const destinationIds = new Map((await db.select({ id: destinations.id, slug: destinations.slug }).from(destinations)).map((d) => [d.slug, d.id]));
   const categoryIds = new Map((await db.select({ id: categories.id, slug: categories.slug }).from(categories)).map((c) => [c.slug, c.id]));
@@ -86,7 +106,7 @@ async function seed() {
     }
   }
 
-  console.log(`Sample data: ${samplePlaces.length} places, ${photoRows} photos.`);
+  console.log(`Sample data: ${insertedDestinations.length} sample destinations inserted, ${samplePlaces.length} places, ${photoRows} photos.`);
 }
 
 seed()

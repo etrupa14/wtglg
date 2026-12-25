@@ -70,8 +70,8 @@ flowchart LR
 |---|---|---|
 | Admin root layout | `web/src/app/admin/layout.tsx` | Admin CSS, `robots: noindex,nofollow`, title template "%s · wtglg staff" |
 | Console layout | `web/src/app/admin/(console)/layout.tsx` | Wraps every signed-in page in `<Suspense>` + `AdminShell` |
-| Admin shell | `web/src/app/admin/_components/AdminShell.tsx` | `requireStaff()`; nav links filtered by `canAnywhere()` (Queue, Photos, Places) and `can()` (Destinations, Categories, Staff); name · role; sign-out form |
-| Admin home | `web/src/app/admin/(console)/page.tsx` | Redirects to `/admin/queue` |
+| Admin shell | `web/src/app/admin/_components/AdminShell.tsx` | `requireStaff()`; two nav items filtered by `canAnywhere()` (Places, Review with the waiting count from `reviewCount`), a Settings gear (`/admin/settings`, shown if the user can manage destinations, categories or staff) and a sign-out form; `AdminNav.tsx` marks the current item |
+| Admin home | `web/src/app/admin/(console)/page.tsx` | Redirects to `/admin/places`. `/admin/settings` lists Destinations, Categories and Staff, each only if `can()` allows it |
 | Sign-in page | `web/src/app/admin/sign-in/page.tsx`, `SignInForm.tsx` | Already signed in → `/admin`; shows a generic error when `?error=` is present (failed/expired link) |
 | Sign-in action | `web/src/app/admin/sign-in/actions.ts` | `requestSignIn` — validates email shape, checks the per-IP limit, swallows errors (logs only the error code), always returns the same message |
 | Sign-out action | `web/src/app/admin/actions.ts` | `signOut` → `/admin/sign-in` |

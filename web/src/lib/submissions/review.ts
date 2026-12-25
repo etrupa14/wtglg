@@ -6,6 +6,8 @@ import { writeAudit } from "../audit";
 import { extractIdentifiers } from "../identity";
 import { PlacePermissionError, createPlace, hidePlace, updatePlace, type UpdatePlacePatch } from "../places";
 import { can, canAnywhere, type StaffActor } from "../permissions";
+import { PhotoIntakeError, setPhotoStatus } from "../photos/intake";
+import { previewUrlFor } from "../photos/admin";
 import { SubmissionForbiddenError, SubmissionNotFoundError, SubmissionStateError, SubmissionValidationError } from "./errors";
 import { decisionNoteSchema } from "./schemas";
 import type { EditPayload, NewPlacePayload, ReportPayload } from "./service";
@@ -162,12 +164,16 @@ export type PlaceSnapshot = {
   lat: number; lng: number;
 };
 
+export type RequestPhoto = { id: string; status: string; credit: string; requested: boolean; previewUrl: string | null };
+
 export type SubmissionDetail = {
   item: QueueItem;
   /** Likely duplicates, best first, with their current state (a candidate may have been merged or removed since). */
   candidates: { place: { id: string; name: string; slug: string; status: string; address: string; destinationSlug: string; destinationName: string }; score: number; reasons: string[] }[];
   /** The place an edit or report is about, as it is now. */
   place: PlaceSnapshot | null;
+  /** Photo removal requests only: the place's photos, with the ones the requester named marked. */
+  photos: RequestPhoto[];
   categories: { id: string; name: string }[];
 };
 
@@ -220,7 +226,25 @@ export async function getSubmission(id: string, staff: StaffActor): Promise<Subm
     }
   }
   const cats = await db.select({ id: categories.id, name: categories.name }).from(categories).orderBy(asc(categories.sortOrder), asc(categories.name));
-  return { item, candidates, place, categories: cats };
+  return { item, candidates, place, categories: cats, photos: await requestPhotos(item) };
+}
+
+/** For a photo removal request: every photo of the place that isn't already rejected (requested ones first). */
+async function requestPhotos(item: QueueItem): Promise<RequestPhoto[]> {
+  if (item.kind !== "report" || item.payload.reason !== "photo_removal" || !item.place) return [];
+  const wanted = item.payload.photos;
+  const rows = await db
+    .select({ id: photos.id, status: photos.status, credit: photos.credit, variants: photos.variants, storageKey: photos.storageKey })
+    .from(photos)
+    .where(eq(photos.placeId, item.place.id))
+    .orderBy(desc(photos.isCover), asc(photos.createdAt));
+  const isWanted = (id: string, status: string) => (wanted === "all" ? status === "approved" : Array.isArray(wanted) && wanted.includes(id));
+  const list = await Promise.all(
+    rows
+      .filter((r) => r.status !== "rejected" || isWanted(r.id, r.status))
+      .map(async (r) => ({ id: r.id, status: r.status, credit: r.credit, requested: isWanted(r.id, r.status), previewUrl: await previewUrlFor(r, 480) })),
+  );
+  return list.sort((a, b) => Number(b.requested) - Number(a.requested));
 }
 
 // ---------------------------------------------------------------- deciding
@@ -262,6 +286,19 @@ async function asReviewer<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Photo moderation failures (no photo.approve for the destination, photo gone) in reviewer terms. */
+async function asPhotoReviewer<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (err) {
+    if (err instanceof PhotoIntakeError) {
+      if (err.code === "forbidden") throw new SubmissionForbiddenError();
+      throw new SubmissionValidationError(err.message);
+    }
+    throw err;
+  }
+}
+
 /** Apply an approved change set. Partial patches leave unmentioned fields untouched (tested in places). */
 async function patchKeepingText(placeId: string, patch: UpdatePlacePatch, staff: StaffActor) {
   return updatePlace(placeId, patch, staff);
@@ -282,7 +319,9 @@ function pick<K extends string>(source: Record<string, unknown> | undefined, key
  *   submitted fields; they win over the visitor's values.
  * - edit: applies the visitor's changes to the place. `overrides`, when given, replace the change set
  *   (that is how staff approve only part of an edit).
- * - report: marks it handled; `{ hidePlace: true }` also takes the place off the public site.
+ * - report: marks it handled; `{ hidePlace: true }` also takes the place off the public site (an owner's
+ *   unlisting request) and `{ removePhotoIds }` rejects those photos of the place (a photo removal request:
+ *   they stop being served at once). Each needs the matching permission (place.approve / photo.approve).
  *
  * Everything is checked against `submission.review` for the submission's destination first. The place
  * service runs its own transactions, so the submission row stays locked (a second reviewer waits, then sees it decided)
@@ -324,9 +363,16 @@ export async function approveSubmission(id: string, staff: StaffActor, overrides
 
     // report
     if (!row.placeId) throw new SubmissionStateError("The place for this report no longer exists.");
+    const report = row.payload as ReportPayload;
     const hide = overrides?.hidePlace === true;
-    if (hide) await asReviewer(() => hidePlace(row.placeId!, staff, `Report: ${(row.payload as ReportPayload).reason}`));
-    await decide(tx, row, staff, "approved", { after: { hidden: hide } });
+    const removePhotoIds = Array.isArray(overrides?.removePhotoIds) ? [...new Set(overrides.removePhotoIds.filter((v): v is string => typeof v === "string"))] : [];
+    if (removePhotoIds.length) {
+      const own = await tx.select({ id: photos.id }).from(photos).where(and(eq(photos.placeId, row.placeId), inArray(photos.id, removePhotoIds)));
+      if (own.length !== removePhotoIds.length) throw new SubmissionValidationError("Those photos aren't this place's.");
+      for (const photoId of removePhotoIds) await asPhotoReviewer(() => setPhotoStatus(photoId, "rejected", staff));
+    }
+    if (hide) await asReviewer(() => hidePlace(row.placeId!, staff, report.reason === "owner_unlist" ? "Owner asked to be unlisted" : `Report: ${report.reason}`));
+    await decide(tx, row, staff, "approved", { note: typeof overrides?.note === "string" && overrides.note.trim() ? overrides.note.trim().slice(0, 500) : null, after: { hidden: hide, photosRemoved: removePhotoIds } });
     return { placeId: row.placeId };
   });
 }

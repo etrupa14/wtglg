@@ -6,7 +6,6 @@ import { requireStaff } from "@/lib/auth/session";
 import { errorCode } from "@/lib/log";
 import { DuplicateIdentifierError, InvalidPlaceStateError, PlaceNotFoundError, PlaceValidationError } from "@/lib/places";
 import {
-  QUEUE_KINDS,
   SubmissionError,
   SubmissionValidationError,
   approveSubmission,
@@ -32,13 +31,14 @@ function explain(err: unknown, formData: FormData): ActionState {
   return failed("Something went wrong. Nothing was changed; try again.", formData);
 }
 
-function finish(formData: FormData, done: "approved" | "rejected" | "merged"): never {
+function finish(formData: FormData, done: "approved" | "rejected" | "merged" | "handled"): never {
   revalidatePath("/admin/queue");
-  const kind = QUEUE_KINDS.find((k) => k === text(formData, "kind"));
-  redirect(`/admin/queue?${new URLSearchParams({ ...(kind ? { kind } : {}), done })}`);
+  revalidatePath("/admin/review");
+  redirect(`/admin/review?${new URLSearchParams({ done })}`);
 }
 
 const NUMERIC = new Set(["lat", "lng"]);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NEW_PLACE_FIELDS = ["name", "categoryId", "area", "address", "lat", "lng", "description", "tip", "phone", "website", "hours"] as const;
 const EDIT_FIELDS = ["name", "description", "area", "address", "phone", "website", "hours", "tip", "categoryId"] as const;
 
@@ -79,11 +79,12 @@ export async function approveEdit(_prev: ActionState, formData: FormData): Promi
 export async function approveReport(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const staff = await requireStaff();
   try {
-    await approveSubmission(text(formData, "id"), staff, { hidePlace: formData.get("hidePlace") === "on" });
+    const removePhotoIds = formData.getAll("removePhoto").filter((v): v is string => typeof v === "string" && UUID.test(v));
+    await approveSubmission(text(formData, "id"), staff, { hidePlace: formData.get("hidePlace") === "on", removePhotoIds, note: text(formData, "note") });
   } catch (err) {
     return explain(err, formData);
   }
-  finish(formData, "approved");
+  finish(formData, "handled");
 }
 
 export async function reject(_prev: ActionState, formData: FormData): Promise<ActionState> {

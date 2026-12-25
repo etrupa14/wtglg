@@ -84,7 +84,7 @@ Sign-in, invite and SMTP failures are logged with `errorCode(err)` (the error's 
 - **Removing staff** isn't offered; disable instead. Deleting a `staff_users` row cascades sessions/accounts/scopes and nulls `invited_by_id`, `created_by_id`, `reviewed_by_id` etc.
 - **Unverified bootstrap admin**: the bootstrap row is created `active` with `email_verified = false`; it becomes verified on the first click.
 - **`?error=` on the sign-in page** (expired, reused or invalid link) shows one generic message: "That sign-in link didn't work. Request a new one below."
-- **Already signed in** visitors to `/admin/sign-in` are redirected to `/admin` (→ `/admin/queue`).
+- **Already signed in** visitors to `/admin/sign-in` are redirected to `/admin` (→ `/admin/places`).
 - **Session lifetime** is better-auth's default (not overridden in `server.ts`).
 
 ## Open questions

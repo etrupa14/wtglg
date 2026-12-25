@@ -21,11 +21,17 @@ const inputSchema = z.object({
   caption: z.string().max(1000).optional(),
   credit: z.string().max(1000).optional(),
   rightsConfirmed: z.boolean(),
+  publishWhenReady: z.boolean().optional(),
 });
 
-export function parseUploadInput(raw: unknown, opts: { allowCredit: boolean }): UploadRequestInput | null {
+export function parseUploadInput(raw: unknown, opts: { allowCredit: boolean; allowPublish?: boolean }): UploadRequestInput | null {
   const parsed = inputSchema.safeParse(raw);
   if (!parsed.success) return null;
-  const { credit, ...rest } = parsed.data;
-  return opts.allowCredit && credit ? { ...rest, credit } : rest;
+  const { credit, publishWhenReady, ...rest } = parsed.data;
+  return {
+    ...rest,
+    ...(opts.allowCredit && credit ? { credit } : {}),
+    // Staff only; intake still checks photo.approve for the place's destination.
+    ...(opts.allowPublish && publishWhenReady ? { publishWhenReady: true } : {}),
+  };
 }

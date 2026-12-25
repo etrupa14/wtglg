@@ -5,11 +5,16 @@ export const KIND_LABEL: Record<QueueKind, string> = { new_place: "New places", 
 export const KIND_SINGULAR: Record<QueueKind, string> = { new_place: "New place", edit: "Edit", report: "Report" };
 
 export const REPORT_REASON_LABEL: Record<string, string> = {
+  owner_unlist: "Owner wants it unlisted",
+  photo_removal: "Photo removal request",
+  wrong_info: "Wrong or outdated info",
   closed: "Closed or gone",
   duplicate: "Listed twice",
   inappropriate: "Shouldn't be listed",
   other: "Something else",
 };
+
+export const RELATIONSHIP_LABEL: Record<string, string> = { owner: "Owner", manager: "Manager", photographer: "Photographer" };
 
 export const FIELD_LABEL: Record<string, string> = {
   name: "Name", description: "About", area: "Area", address: "Address", phone: "Phone", website: "Website", hours: "Hours", tip: "Tip", categoryId: "Category",

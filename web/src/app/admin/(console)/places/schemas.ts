@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { splitPastedCoordinates } from "./coordinates";
+import { applyLocationField, splitPastedCoordinates } from "./coordinates";
 
 export const PLACE_STATUSES = ["pending", "approved", "rejected", "hidden", "merged"] as const;
 export type PlaceStatus = (typeof PLACE_STATUSES)[number];
@@ -38,7 +38,19 @@ const fields = {
   website: text("the website", 300),
   isHiddenGem: checkbox,
   isCommunityPick: checkbox,
+  /** Posted ("true"/"false") only by staff who may change it (place.approve); absent = leave as is. */
+  authorVerified: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === "true")),
 };
+
+/** The tag chips post one hidden `tags` field: slugs joined by commas ("parking,small"). */
+export const MAX_TAGS = 20;
+const tagList = z
+  .string()
+  .transform((v) => [...new Set(v.split(",").map((t) => t.trim()).filter(Boolean))])
+  .pipe(z.array(z.string().regex(/^[a-z0-9-]{1,60}$/, "Pick tags from the list.")).max(MAX_TAGS, `Pick at most ${MAX_TAGS} tags.`));
 
 const identifierFields = {
   facebook: text("the Facebook link", 300),
@@ -51,10 +63,12 @@ export const createFormSchema = z.object({
   destinationId: z.uuid("Choose a destination."),
   ...fields,
   ...identifierFields,
+  tags: tagList.default([]),
   intent: z.enum(["pending", "approve"]).default("pending"),
 });
 
-export const editFormSchema = z.object({ id: z.uuid(), ...fields });
+/** `tags` absent = leave the place's tags alone; present (even empty) = replace them. */
+export const editFormSchema = z.object({ id: z.uuid(), ...fields, tags: tagList.optional() });
 
 export const idSchema = z.uuid();
 
@@ -86,7 +100,7 @@ export const listFilterSchema = z.object({
   page: z.coerce.number().int().min(1).max(10000).catch(1),
 });
 
-/** FormData -> plain object, with a pasted "lat, lng" pair split into both coordinates. */
+/** FormData -> plain object. The single `location` box (or a pasted "lat, lng" pair) becomes both coordinates. */
 export function formObject(formData: FormData): Record<string, unknown> {
-  return splitPastedCoordinates(Object.fromEntries(formData));
+  return splitPastedCoordinates(applyLocationField(Object.fromEntries(formData)));
 }

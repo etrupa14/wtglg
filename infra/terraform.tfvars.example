@@ -1,4 +1,5 @@
 domain      = "wtglg.example.com"
 alert_email = "you@example.com"
-# instance_type = "t4g.small"
-# create_github_oidc_provider = false   # if this AWS account already has the GitHub OIDC provider
+# bundle_id = "small_3_0"              # Lightsail 2 GB (x86_64)
+# ssh_allowed_cidrs = ["203.0.113.7/32"]  # optional: your own IP for plain SSH; default is browser SSH only
+# budget_limit_usd = "20"

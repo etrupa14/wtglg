@@ -9,6 +9,7 @@
 | _(no ticket)_ M4 | Backend core: guest and staff upload requests, rights check, owner-only confirm, HEAD re-check, sharp processing into private variants, `photo.process` queue, approve (publish) / back to pending (unpublish) / reject (delete copies), one cover per place, permission checks inside the service | ✅ Live |
 | _(no ticket)_ M4 | Processing race fix: the final write of `processPhoto` locks the row and publishes only if the photo is still approved | ✅ Live |
 | _(no ticket)_ M4 | Staff photos page per place (`/admin/places/<id>/photos`): upload with credit, edit caption/credit/source link, approve/reject/back to pending, set cover, re-process, presigned previews of private images | ✅ Live |
+| _(no ticket)_ | Batch upload (30 files, 3 at a time), "Publish when ready", batch approve/reject/hide, main photo (auto for the first), reorder, main photo on the place editor and in share previews | ✅ Live |
 | _(no ticket)_ M4 | "Photos to review" page (`/admin/photos`): pending photos oldest first, scoped to the moderator's destinations | ✅ Live |
 | _(no ticket)_ M4/M6 | Guest "Add a photo" on the place page: rights tick, client-side HEIC→JPEG and downscale, 10 uploads/hour per guest and per IP | ✅ Live |
 | _(no ticket)_ M4 | Public photo strip with credits on the place page | ✅ Live |

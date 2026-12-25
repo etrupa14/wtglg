@@ -1,7 +1,8 @@
 import "server-only";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { categories, destinations, places } from "@/db/schema";
+import { categories, destinations, photos, places } from "@/db/schema";
+import { photoSrc } from "../photos/url";
 
 /** What the "Suggest a place" form offers: every active destination (even ones with no places yet) and every category. */
 export async function listSuggestOptions() {
@@ -25,4 +26,16 @@ export async function findPublicPlace(ref: string): Promise<PublicPlaceRef | nul
     .where(and(eq(destinations.slug, destinationSlug), eq(places.slug, slug), eq(places.status, "approved")))
     .limit(1);
   return row ?? null;
+}
+
+export type PublicPhoto = { id: string; src: string; credit: string };
+
+/** A published place's approved photos (cover first), as small thumbnails for the photo removal form. */
+export async function listPublicPhotos(placeId: string): Promise<PublicPhoto[]> {
+  const rows = await db
+    .select({ id: photos.id, credit: photos.credit, storageKey: photos.storageKey, variants: photos.variants })
+    .from(photos)
+    .where(and(eq(photos.placeId, placeId), eq(photos.status, "approved")))
+    .orderBy(desc(photos.isCover), asc(photos.sortOrder), asc(photos.createdAt));
+  return rows.map((r) => ({ id: r.id, credit: r.credit, src: photoSrc(r, 480) }));
 }

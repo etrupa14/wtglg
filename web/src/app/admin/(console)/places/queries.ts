@@ -5,6 +5,8 @@ import { auditLog, categories, destinations, photos, placeIdentifiers, planItems
 import type { Staff } from "@/lib/auth/session";
 import { can } from "@/lib/permissions";
 import { photoSrc } from "@/lib/photos/url";
+import { listTagGroups, placeTagSlugs } from "@/lib/places";
+import type { TagGroupOption } from "./PlaceFields";
 import type { z } from "zod";
 import type { listFilterSchema } from "./schemas";
 
@@ -17,6 +19,14 @@ export const escapeLike = (v: string) => v.replace(/[\\%_]/g, (c) => `\\${c}`);
 export async function editableDestinations(staff: Staff) {
   const rows = await db.select({ id: destinations.id, name: destinations.name }).from(destinations).orderBy(asc(destinations.sortOrder), asc(destinations.name));
   return rows.filter((d) => can(staff, "place.edit", { destinationId: d.id }));
+}
+
+/** The active tags by group, for the editor's chips (it shows the groups that apply to the chosen category). */
+export async function allTagGroups(): Promise<TagGroupOption[]> {
+  const groups = await listTagGroups(db, { activeOnly: true });
+  return groups
+    .filter((g) => g.tags.length > 0)
+    .map((g) => ({ slug: g.slug, label: g.label, single: g.single, categoryIds: g.categoryIds, tags: g.tags.map((t) => ({ slug: t.slug, label: t.label })) }));
 }
 
 export const allCategories = () => db.select({ id: categories.id, name: categories.name }).from(categories).orderBy(asc(categories.sortOrder), asc(categories.name));
@@ -81,7 +91,7 @@ export async function getPlaceDetail(id: string) {
     .limit(1);
   if (!row) return null;
 
-  const [identifiers, history, [photoCount], [planCount], redirects, mergedInto] = await Promise.all([
+  const [identifiers, history, [photoCount], [planCount], redirects, mergedInto, tagSlugs] = await Promise.all([
     db.select({ kind: placeIdentifiers.kind, value: placeIdentifiers.valueNormalized }).from(placeIdentifiers).where(eq(placeIdentifiers.placeId, id)).orderBy(asc(placeIdentifiers.kind)),
     db
       .select({
@@ -104,9 +114,15 @@ export async function getPlaceDetail(id: string) {
     row.place.mergedIntoId
       ? db.select({ id: places.id, name: places.name }).from(places).where(eq(places.id, row.place.mergedIntoId)).limit(1)
       : Promise.resolve([]),
+    placeTagSlugs(db, id),
   ]);
+  const verifiedBy = row.place.verifiedById
+    ? ((await db.select({ name: user.name }).from(user).where(eq(user.id, row.place.verifiedById)).limit(1))[0]?.name ?? null)
+    : null;
   return {
     ...row,
+    verifiedByName: verifiedBy,
+    tagSlugs,
     identifiers,
     history,
     redirects: redirects.map((r) => r.oldSlug),
@@ -115,3 +131,24 @@ export async function getPlaceDetail(id: string) {
   };
 }
 export type PlaceDetail = NonNullable<Awaited<ReturnType<typeof getPlaceDetail>>>;
+
+/** The place that already owns this Facebook page (identifier `facebook.com/...`), following a merge to the place that was kept. */
+export async function placeByFacebookIdentifier(identifier: string) {
+  const [hit] = await db
+    .select({ id: places.id, name: places.name, destinationId: places.destinationId, mergedIntoId: places.mergedIntoId })
+    .from(placeIdentifiers)
+    .innerJoin(places, eq(places.id, placeIdentifiers.placeId))
+    .where(and(eq(placeIdentifiers.kind, "facebook_url"), eq(placeIdentifiers.valueNormalized, identifier)))
+    .limit(1);
+  if (!hit) return null;
+  if (!hit.mergedIntoId) return hit;
+  const [kept] = await db.select({ id: places.id, name: places.name, destinationId: places.destinationId, mergedIntoId: places.mergedIntoId }).from(places).where(eq(places.id, hit.mergedIntoId)).limit(1);
+  return kept ?? hit;
+}
+
+/** Destinations (among `ids`) that have at least one place, for the list's city filter. */
+export async function destinationsWithPlaces(ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const rows = await db.selectDistinct({ id: places.destinationId }).from(places).where(and(inArray(places.destinationId, ids), ne(places.status, "merged")));
+  return rows.map((r) => r.id);
+}

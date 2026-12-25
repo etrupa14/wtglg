@@ -10,6 +10,7 @@ Start with the [repo README](../README.md) for what it does, the milestone statu
 | [setup.md](setup.md) | Running the app locally: services and ports, every environment variable, database workflow, tests, design tokens, background jobs, signing in, secrets policy, common problems |
 | [architecture.md](architecture.md) | Understanding how it fits together: system diagram, read/write/photo/sign-in flows, duplicate detection, data model, key decisions, security and privacy, known limitations |
 | [deployment.md](deployment.md) | Getting to production on AWS (Tokyo, `ap-northeast-1`): what runs where, the one-time checklist, security and repository settings, cost notes |
+| [legal.md](legal.md) | Terms, Privacy and Removal pages: what they commit us to, what is implemented, launch blockers and follow-ups (not legal advice) |
 
 ## Runbooks next to the code
 

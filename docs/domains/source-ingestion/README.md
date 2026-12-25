@@ -21,7 +21,7 @@
 | M2 | Identifier normalisation and `extractIdentifiers(text)` | ✅ Live (`web/src/lib/identity/identifiers.ts`) |
 | M6 | Review queue that imports land in | ✅ Live |
 | M7 | Paste-a-link import (`/admin/imports`): platform detection, URL cleaning, repeatable place blocks, live duplicate check, duplicate-link guard, queue badge + origin filter | ✅ Built |
-| M7 | Facebook Page prefill through the Graph API (`lib/imports/facebook.ts`) | ✅ Built; inactive until `FACEBOOK_APP_ID` / `FACEBOOK_APP_SECRET` are set and Meta approves the app (see [Meta setup](./business-rules.md#meta-setup-facebook-page-prefill)) |
+| M7 | Facebook Page prefill through the Graph API (`lib/imports/facebook.ts`) | ✅ Built; hidden unless `FACEBOOK_FETCH_ENABLED=true` (off by default, 2026-12-26), and inactive until `FACEBOOK_APP_ID` / `FACEBOOK_APP_SECRET` are set and Meta approves the app (see [Meta setup](./business-rules.md#meta-setup-facebook-page-prefill)) |
 | — | Scrapers, automated fetchers of posts, bookmarklets | ❌ Not planned (platform terms, privacy) |
 | — | Photos from Facebook Pages | ❌ Not fetched (see business rules BR-9) |
 

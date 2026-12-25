@@ -81,6 +81,8 @@ describe("mapPage", () => {
 describe("failureFor", () => {
   it("separates permission, rate limit and not found", () => {
     expect(failureFor(400, { error: { code: 10 } })).toBe("permission");
+    expect(failureFor(400, { error: { code: 100, message: "(#100) Object does not exist, cannot be loaded due to missing permission or reviewable feature. This endpoint requires the 'Page Public Metadata Access' feature." } })).toBe("permission");
+    expect(failureFor(400, { error: { code: 100, message: "(#100) Unknown path components" } })).toBe("not_found");
     expect(failureFor(403, { error: { code: 200 } })).toBe("permission");
     expect(failureFor(400, { error: { code: 4 } })).toBe("rate_limited");
     expect(failureFor(429, null)).toBe("rate_limited");

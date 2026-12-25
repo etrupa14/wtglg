@@ -17,7 +17,7 @@ cd web
 cp .env.example .env             # local defaults that match compose.yaml
 npm ci
 npm run db:migrate               # create extensions and tables
-npm run db:seed                  # reference data: 12 destinations, 10 categories (idempotent, insert-only)
+npm run db:seed                  # reference data: 25 cities (Luzon + Visayas, densest first), 10 categories (idempotent, insert-only)
 npm run dev                      # http://localhost:3000
 ```
 
@@ -56,7 +56,7 @@ Copy `web/.env.example` to `web/.env`. The defaults work with `compose.yaml` as 
 | `S3_ENDPOINT` | Custom S3 endpoint. Set only for S3Mock | `http://localhost:9090` | Unset (real S3) |
 | `S3_REGION` | Bucket region | `ap-northeast-1` | The Terraform region |
 | `S3_BUCKET` | Photo bucket | `wtglg-photos` | Terraform output `photos_bucket` |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | Static keys. Only for S3Mock | `local` / `local` | Unset: the EC2 instance role provides credentials |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | Static keys. S3Mock locally; in production the access key of the server IAM user (Lightsail has no instance role) | `local` / `local` | Access key of IAM user `wtglg-server`, created by the owner in the IAM console |
 | `S3_FORCE_PATH_STYLE` | Path-style bucket URLs (needed by S3Mock) | `true` | Unset |
 | `PHOTO_PUBLIC_BASE_URL` | Where processed images are served from | `http://localhost:9090/wtglg-photos` | Terraform output `photo_public_base_url` (the CloudFront domain) |
 | `JOBS_DISABLED` | `1` turns off the background job workers in this process | empty (workers on) | Unset |
@@ -76,15 +76,19 @@ npm run db:studio        # browse the data in Drizzle Studio
 npm run db:seed          # reference data (destinations, categories); inserts what is missing, keeps admin edits
 npm run db:seed:sample   # sample places + photos, for tests/CI only (refuses NODE_ENV=production)
 npm run db:remove-sample # delete the sample places and what hangs off them (idempotent)
+npm run db:places:save   # save your places (not photos) to web/data/places.json (local, not committed)
+npm run db:places:load   # add them back after a wipe or into a fresh database (skips ones already there)
+npm run db:reset-content # saves your places first, then wipes all local content (staff logins kept)
 ```
 
 - `drizzle/0000_extensions.sql` enables `postgis`, `pg_trgm` and `unaccent` (hand-written: Drizzle does not
   manage extensions). `0001` is the core schema; `0002` adds the one-cover-per-place partial unique index.
 - Migrations are forward-only. In production they run from the `migrate` Docker image on every deploy.
-- The seed (`scripts/seed.ts`, data in `scripts/reference-data.ts`) inserts the 12 destinations and 10 categories that are
+- The seed (`scripts/seed.ts`, data in `scripts/reference-data.ts`) inserts the 25 reference cities and 10 categories that are
   missing, by slug, and never updates existing rows, so admin edits survive. It is production-safe; the production
   `migrate` image can run it (see `deploy/README.md`). Your local database has no sample places.
-- The sample seed (`scripts/seed-sample.ts`) upserts the sample places and photos by slug (needs `db:seed` first) and
+- The sample seed (`scripts/seed-sample.ts`) inserts the sample-only destinations it needs (siargao, el-nido, cebu-city,
+  baguio, taguig-bgc), then upserts the sample places and photos by slug (needs `db:seed` first) and
   refuses to run with `NODE_ENV=production` unless `--allow-production` is passed. Sample photos are hotlinked from
   Wikimedia Commons; invented business names are deliberate. `scripts/remove-sample-data.ts` removes them again.
 - `drizzle.config.ts`, the `scripts/*.ts` database scripts and the Vitest setup read `web/.env` themselves.
@@ -153,8 +157,8 @@ live in memory: restarting the dev server resets them.
   They hold placeholders, never real values.
 - `.gitignore` files exclude: `.env` and `.env.*` (except `.env.example`), `infra/*.tfvars`, Terraform state and plans
   (`infra/.gitignore`), `.aws/`, `*.pem`, `*.key`, `.claude/settings.local.json` and `.mcp.json`.
-- CI uses dummy, non-secret values written into the workflow. Deploys use GitHub OIDC and the EC2 instance role, so there
-  are no long-lived AWS keys in GitHub.
+- CI uses dummy, non-secret values written into the workflow. Deploys are pulled by the server (no AWS credentials in GitHub at all). The one long-lived AWS key (the
+  server IAM user, S3 only) lives only in the server `.env`.
 - Before committing, check `git status` for anything that looks like credentials. If a secret is ever committed, rotate it;
   deleting the file is not enough.
 

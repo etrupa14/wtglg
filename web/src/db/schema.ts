@@ -50,7 +50,7 @@ export const identifierKind = pgEnum("identifier_kind", [
   "phone",
 ]);
 export const submissionKind = pgEnum("submission_kind", ["new_place", "edit", "photo", "report"]);
-export const submissionOrigin = pgEnum("submission_origin", ["staff", "community", "import"]);
+export const submissionOrigin = pgEnum("submission_origin", ["staff", "community", "import", "business"]);
 export const submissionStatus = pgEnum("submission_status", ["pending", "approved", "rejected", "merged"]);
 export const importPlatform = pgEnum("import_platform", ["facebook", "instagram", "threads", "other"]);
 export const actorType = pgEnum("actor_type", ["staff", "guest", "system"]);
@@ -186,6 +186,10 @@ export const places = pgTable(
     tip: text("tip"),
     isHiddenGem: boolean("is_hidden_gem").notNull().default(false),
     isCommunityPick: boolean("is_community_pick").notNull().default(false),
+    /** "Author verified": a staff member has been to the place and checked the details. Null = not verified. */
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    /** Who verified it; null after they leave, or for a verification loaded from a backup with no matching staff. */
+    verifiedById: text("verified_by").references(() => user.id, { onDelete: "set null" }),
     status: placeStatus("status").notNull().default("pending"),
     mergedIntoId: uuid("merged_into_id").references((): AnyPgColumn => places.id),
     createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
@@ -231,6 +235,65 @@ export const placeIdentifiers = pgTable(
   (t) => [uniqueIndex("place_identifiers_kind_value_key").on(t.kind, t.valueNormalized), index("place_identifiers_place_idx").on(t.placeId)],
 );
 
+// ---------------------------------------------------------------- tags
+
+/**
+ * Headings tags are picked under (Good for, Vibe, Practical, Price, Coffee & craft, ...). A group shows for every
+ * category, or only for the categories in `categoryIds` (Coffee & craft: Café). `single` = pick at most one (Price).
+ */
+export const tagGroups = pgTable("tag_groups", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  slug: text("slug").notNull().unique(),
+  label: text("label").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  /** Pick one (a segmented control): at most one of its tags per place. */
+  single: boolean("single").notNull().default(false),
+  /** Categories the group applies to; empty = every category. No FK (array). */
+  categoryIds: uuid("category_ids").array().notNull().default(sql`'{}'::uuid[]`),
+  ...timestamps,
+});
+
+/**
+ * Staff-picked facts about a place (Good for: date night; Vibe: intimate; Coffee & craft: specialty coffee, ...).
+ * A curated vocabulary seeded by slug (`npm run db:seed`) and managed in Settings → Tags; used for public filter
+ * chips and, later, search/RAG. The slug never changes; the label can.
+ */
+export const tags = pgTable(
+  "tags",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    slug: text("slug").notNull().unique(),
+    label: text("label").notNull(),
+    /** The group the chip is shown under. */
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => tagGroups.id),
+    /**
+     * Other groups the same tag also shows under (e.g. "Chain" lives in Coffee & craft and also shows in Kitchen),
+     * so one tag can apply to several categories without being duplicated.
+     */
+    alsoInGroupIds: uuid("also_in_group_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    sortOrder: integer("sort_order").notNull().default(0),
+    /** Retired tags are hidden from the editor and visitors; places keep them (history, reactivation). */
+    active: boolean("active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [index("tags_group_idx").on(t.groupId)],
+);
+
+export const placeTags = pgTable(
+  "place_tags",
+  {
+    placeId: uuid("place_id")
+      .notNull()
+      .references(() => places.id, { onDelete: "cascade" }),
+    tagId: uuid("tag_id")
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.placeId, t.tagId] }), index("place_tags_tag_idx").on(t.tagId)],
+);
+
 // ---------------------------------------------------------------- guests, photos, plans
 
 export const guests = pgTable("guests", {
@@ -265,7 +328,17 @@ export const photos = pgTable(
     submittedByStaffId: text("submitted_by_staff_id").references(() => user.id, { onDelete: "set null" }),
     /** "I took this photo, or I have the owner's permission" — required for every upload. */
     rightsConfirmedAt: timestamp("rights_confirmed_at", { withTimezone: true }).notNull(),
+    /** When the uploader confirmed the file arrived. Set once, atomically; a photo is never confirmed (or queued) twice. */
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
     processedAt: timestamp("processed_at", { withTimezone: true }),
+    /**
+     * "Publish when ready": staff with photo.approve asked for this photo to be approved as soon as processing
+     * finishes (by the job, as `submitted_by_staff_id`, through setPhotoStatus). Only ever set at request time
+     * after a permission check; cleared by the first status change or by the job's attempt.
+     */
+    approveOnProcess: boolean("approve_on_process").notNull().default(false),
+    /** When the private original of a rejected photo was deleted by the retention job (see lib/jobs/retention.ts). */
+    originalPurgedAt: timestamp("original_purged_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -352,3 +425,80 @@ export const auditLog = pgTable(
   },
   (t) => [index("audit_log_entity_idx").on(t.entityType, t.entityId)],
 );
+
+// ---------------------------------------------------------------- business consent ("Ask the business")
+
+export const businessInviteStatus = pgEnum("business_invite_status", ["sent", "opened", "approved", "changes_requested", "declined", "revoked", "expired"]);
+export const businessResponderRole = pgEnum("business_responder_role", ["owner", "manager", "staff_of_business", "other"]);
+export const businessInvitePhotoDecision = pgEnum("business_invite_photo_decision", ["pending", "approved", "declined"]);
+/** Why we may show a photo. Kept apart from `photos` so each grant carries its proof (the invite) and time. */
+export const photoPermissionKind = pgEnum("photo_permission", ["own_photo", "uploader_rights", "business_consent", "licensed"]);
+
+/** Fields a business may ask us to change from its private preview. */
+export type BusinessRequestedChanges = Partial<Record<"name" | "description" | "address" | "phone" | "website" | "hours" | "tip", string>>;
+
+/**
+ * A private preview link sent to a business to ask permission to list it. Only the SHA-256 of the
+ * token is stored; the raw token exists once, in the link shown to staff. The row is the proof of the
+ * business's answer (who, when, what they allowed).
+ */
+export const businessInvites = pgTable(
+  "business_invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    placeId: uuid("place_id")
+      .notNull()
+      .references(() => places.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    /** Last 4 characters of the token, so staff can tell links apart. */
+    tokenHint: text("token_hint").notNull(),
+    status: businessInviteStatus("status").notNull().default("sent"),
+    autoPublish: boolean("auto_publish").notNull().default(true),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+    responderName: text("responder_name"),
+    responderRole: businessResponderRole("responder_role"),
+    responderContact: text("responder_contact"),
+    responseNote: text("response_note"),
+    requestedChanges: jsonb("requested_changes").$type<BusinessRequestedChanges>(),
+    /** What staff still have to do after the answer (publish was blocked, photos not ready, declined...). Empty = nothing. */
+    attention: jsonb("attention").$type<string[]>().notNull().default([]),
+    /** The edit submission created from "Suggest changes". */
+    submissionId: uuid("submission_id").references(() => submissions.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    index("business_invites_place_idx").on(t.placeId, t.createdAt),
+    // At most one open (sent/opened) invite per place.
+    uniqueIndex("business_invites_one_active_per_place").on(t.placeId).where(sql`${t.status} in ('sent', 'opened')`),
+  ],
+);
+
+/** Photos included in an invite (picked by staff) or uploaded by the business, with the business's decision. */
+export const businessInvitePhotos = pgTable(
+  "business_invite_photos",
+  {
+    inviteId: uuid("invite_id")
+      .notNull()
+      .references(() => businessInvites.id, { onDelete: "cascade" }),
+    photoId: uuid("photo_id")
+      .notNull()
+      .references(() => photos.id, { onDelete: "cascade" }),
+    decision: businessInvitePhotoDecision("decision").notNull().default("pending"),
+    /** True when the business uploaded it from the preview page. */
+    uploadedByBusiness: boolean("uploaded_by_business").notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.inviteId, t.photoId] })],
+);
+
+/** The latest permission we hold to show a photo, with the invite that granted it when it came from the business. */
+export const photoPermissions = pgTable("photo_permissions", {
+  photoId: uuid("photo_id")
+    .primaryKey()
+    .references(() => photos.id, { onDelete: "cascade" }),
+  permission: photoPermissionKind("permission").notNull(),
+  inviteId: uuid("invite_id").references(() => businessInvites.id, { onDelete: "set null" }),
+  grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
+});

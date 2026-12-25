@@ -44,7 +44,9 @@ flowchart LR
   PH --> RV
 ```
 
-Dashed edges are planned (M7); solid edges exist in code. Staff-created places do **not** go through `submissions`: they are reviewed from `/admin/places?status=pending`; photos are reviewed on `/admin/photos`. The queue page links to both with their pending counts.
+Dashed edges are planned (M7); solid edges exist in code. Staff-created places do **not** go through `submissions`. `/admin/review` (`web/src/lib/review/index.ts`: `listReview`, `reviewCount`) merges everything waiting into one oldest-first list with a destination filter: visitor new places, edits and reports and staff imports (from `submissions`), pending photos and staff drafts (pending places). Rows open the existing screens: `/admin/queue/<id>`, `/admin/places/<id>/photos`, `/admin/places/<id>`. The old `/admin/queue` and `/admin/photos` pages remain but are not in the nav. Each source is shown only if the user holds its permission (`submission.review`, `photo.approve`, `place.edit`) and is scoped to their destinations; the nav badge uses the same rules.
+
+Adding a place by hand (`/admin/places/new`) has an optional Facebook link: a Page link prefills empty fields through the existing Facebook fetch, and any link is kept as a `source_imports` row (`recordPlaceSource`, audit `import.place_source` naming the place) when the place is saved. The place itself is saved as before (pending, or approved directly); it does not detour through Review. Several places from one post still use `/admin/imports/new`.
 
 ## web
 

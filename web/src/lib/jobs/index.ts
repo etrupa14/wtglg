@@ -2,6 +2,9 @@ import "server-only";
 import { PgBoss } from "pg-boss";
 
 export const PHOTO_PROCESS_QUEUE = "photo.process";
+export const RETENTION_QUEUE = "retention.purge";
+/** Daily at 03:17 UTC (an off-minute, so it doesn't line up with other jobs on the hour). */
+export const RETENTION_CRON = "17 3 * * *";
 export type PhotoProcessJob = { photoId: string };
 
 type JobsGlobal = { boss?: Promise<PgBoss>; workersStarted?: boolean };
@@ -29,6 +32,7 @@ export function getBoss(): Promise<PgBoss> {
           retryDelayMax: 600,
           expireInSeconds: 300,
         });
+        await boss.createQueue(RETENTION_QUEUE, { retryLimit: 3, retryDelay: 300, retryBackoff: true, expireInSeconds: 1800 });
         return boss;
       })
       .catch((err) => {
@@ -56,6 +60,12 @@ export async function startWorkers(): Promise<void> {
     await boss.work<PhotoProcessJob>(PHOTO_PROCESS_QUEUE, { batchSize: 1, localConcurrency: 1 }, async ([job]) => {
       const { processPhoto } = await import("@/lib/photos/intake");
       await processPhoto(job.data.photoId);
+    });
+    // Retention (docs/legal.md). Scheduling is an upsert, so calling it on every start is fine; pg-boss queues one job per tick.
+    await boss.schedule(RETENTION_QUEUE, RETENTION_CRON, null, { tz: "UTC" });
+    await boss.work(RETENTION_QUEUE, { batchSize: 1, localConcurrency: 1 }, async () => {
+      const { runRetention } = await import("./retention");
+      await runRetention();
     });
   } catch (err) {
     state.workersStarted = false;

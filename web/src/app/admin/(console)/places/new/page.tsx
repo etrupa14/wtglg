@@ -1,33 +1,43 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireCanAnywhere } from "@/lib/auth/session";
+import { facebookFetchEnabled } from "@/lib/feature-flags";
 import { can } from "@/lib/permissions";
-import { PlaceForm } from "../PlaceForm";
-import { allCategories, editableDestinations } from "../queries";
+import { PlaceEditor } from "../PlaceEditor";
+import { allCategories, allTagGroups, editableDestinations } from "../queries";
 import "@/styles/admin-places.css";
+import "@/styles/place-form.css";
 
-export const metadata: Metadata = { title: "New place" };
+export const metadata: Metadata = { title: "Add place" };
 
 export default async function NewPlacePage() {
   const staff = await requireCanAnywhere("place.edit");
-  const [destinations, categories] = await Promise.all([editableDestinations(staff), allCategories()]);
+  // Cities come back in the order staff set (sort order).
+  const [destinations, categories, tags] = await Promise.all([editableDestinations(staff), allCategories(), allTagGroups()]);
   const approvable = destinations.filter((d) => can(staff, "place.approve", { destinationId: d.id })).map((d) => d.id);
 
   return (
     <>
       <div className="admin-head">
-        <h1 className="admin-h1">New place</h1>
+        <h1 className="admin-h1">Add a place</h1>
         <Link href="/admin/places" className="admin-link">Back to places</Link>
       </div>
       {destinations.length === 0 || categories.length === 0 ? (
-        <div className="admin-card">
+        <div className="as-empty">
           <p className="admin-h2">You can&apos;t add places yet.</p>
           <p className="help">
-            {destinations.length === 0 ? "There is no destination you may add places to. Ask an admin to check your access." : "There are no categories yet. Ask an admin to add one."}
+            {destinations.length === 0 ? "There is no city you may add places to yet. Ask an admin to check your access." : "There are no categories yet. Ask an admin to add one."}
           </p>
         </div>
       ) : (
-        <PlaceForm destinations={destinations} categories={categories} approvableDestinationIds={approvable} />
+        <PlaceEditor
+          mode="add"
+          destinations={destinations}
+          categories={categories}
+          tagGroups={tags}
+          approvableDestinationIds={approvable}
+          facebookFetch={facebookFetchEnabled()}
+        />
       )}
     </>
   );

@@ -20,16 +20,28 @@ variable "alert_email" {
   type        = string
 }
 
-variable "instance_type" {
-  description = "Graviton instance type. t4g.small (2 GB) recommended; t4g.micro (1 GB) is tight for Postgres + Next.js."
+variable "availability_zone" {
+  description = "Lightsail availability zone (must be in var.region)."
   type        = string
-  default     = "t4g.small"
+  default     = "ap-northeast-1a"
 }
 
-variable "root_volume_gb" {
-  description = "Root gp3 volume size in GB (also holds Postgres data)."
-  type        = number
-  default     = 30
+variable "bundle_id" {
+  description = "Lightsail bundle. small_3_0 = 2 GB RAM, 2 vCPU, 60 GB SSD, 3 TB transfer, IPv4 included (x86_64, about USD 12/month list price in ap-northeast-1; verified with `aws lightsail get-bundles`)."
+  type        = string
+  default     = "small_3_0"
+}
+
+variable "blueprint_id" {
+  description = "Lightsail OS image. Amazon Linux 2023 (deploy/bootstrap.sh uses dnf). Ignored after creation."
+  type        = string
+  default     = "amazon_linux_2023"
+}
+
+variable "ssh_allowed_cidrs" {
+  description = "Extra IPv4 CIDRs allowed to reach port 22 (e.g. your home IP as x.x.x.x/32). Default none: only the Lightsail browser SSH client can connect."
+  type        = list(string)
+  default     = []
 }
 
 variable "extra_cors_origins" {
@@ -45,21 +57,9 @@ variable "backup_retention_days" {
 }
 
 variable "github_repo" {
-  description = "GitHub repo allowed to assume the deploy role (owner/name)."
+  description = "GitHub repo (owner/name) that publishes the images. The server pulls ghcr.io/<owner>/wtglg-web and fetches deploy files from this repo."
   type        = string
   default     = "etrupa14/wtglg"
-}
-
-variable "github_environment" {
-  description = "GitHub Environment the deploy job runs in; the OIDC subject is restricted to it."
-  type        = string
-  default     = "production"
-}
-
-variable "create_github_oidc_provider" {
-  description = "Create the GitHub OIDC provider. Set false if the account already has one (only one allowed per URL)."
-  type        = bool
-  default     = true
 }
 
 variable "create_ses_smtp_user" {
@@ -69,9 +69,15 @@ variable "create_ses_smtp_user" {
 }
 
 variable "budget_limit_usd" {
-  description = "Monthly cost budget limit in USD. Alerts fire at actual spend of $1 and $10 regardless."
+  description = "Monthly cost budget limit in USD. Credits are EXCLUDED from the budget, so alerts reflect real usage."
   type        = string
-  default     = "10"
+  default     = "20"
+}
+
+variable "free_plan_credits_expire_on" {
+  description = "Date the AWS Free plan credits expire. Only used for the free_plan_reminder output; upgrade to a paid plan before this date or the account is suspended."
+  type        = string
+  default     = "2027-06-24"
 }
 
 variable "environment" {

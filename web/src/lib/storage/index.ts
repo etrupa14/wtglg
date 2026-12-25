@@ -77,14 +77,29 @@ export async function createUploadUrl(opts: {
       ContentType: opts.contentType,
       ...(opts.contentLength !== undefined ? { ContentLength: opts.contentLength } : {}),
     }),
-    { expiresIn: UPLOAD_URL_EXPIRY_SECONDS },
+    // content-type is part of the signature: S3 rejects a PUT that sends a different type than the one validated here.
+    { expiresIn: UPLOAD_URL_EXPIRY_SECONDS, signableHeaders: new Set(["content-type"]) },
   );
   return { url, headers: { "Content-Type": opts.contentType } };
 }
 
-/** Short-lived presigned GET for a private object (pending photos aren't served by CloudFront). */
-export async function createDownloadUrl(key: string, expiresInSeconds = 300): Promise<string> {
-  return getSignedUrl(client(), new GetObjectCommand({ Bucket: bucket(), Key: key }), { expiresIn: expiresInSeconds });
+/**
+ * Short-lived presigned GET for a private object (pending photos aren't served by CloudFront).
+ * The response type is forced, so what is shown never depends on the stored object's metadata:
+ * an image type renders inline, anything else (`null`) is sent as a download.
+ */
+export async function createDownloadUrl(key: string, expiresInSeconds = 300, imageType: AllowedImageType | null = "image/webp"): Promise<string> {
+  return getSignedUrl(
+    client(),
+    new GetObjectCommand({
+      Bucket: bucket(),
+      Key: key,
+      ...(imageType
+        ? { ResponseContentType: imageType, ResponseContentDisposition: "inline" }
+        : { ResponseContentType: "application/octet-stream", ResponseContentDisposition: "attachment" }),
+    }),
+    { expiresIn: expiresInSeconds },
+  );
 }
 
 export async function putObject(key: string, body: Buffer, contentType: string, cacheControl?: string) {

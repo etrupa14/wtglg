@@ -17,9 +17,12 @@
     "db:seed": "tsx scripts/seed.ts",
     "db:seed:sample": "tsx scripts/seed-sample.ts",
     "db:remove-sample": "tsx scripts/remove-sample-data.ts",
-    "db:reset-content": "tsx scripts/reset-content.ts"
+    "db:reset-content": "tsx scripts/places-backup.ts save && tsx scripts/reset-content.ts",
+    "db:places:save": "tsx scripts/places-backup.ts save",
+    "db:places:load": "tsx scripts/places-backup.ts load"
   },
   "dependencies": {
+    "@aws-sdk/client-cloudfront": "^3.1197.0",
     "@aws-sdk/client-s3": "^3.1197.0",
     "@aws-sdk/s3-request-presigner": "^3.1197.0",
     "better-auth": "^1.7.32",

@@ -36,7 +36,9 @@ flowchart LR
 | Form shell | `web/src/app/suggest/_components/PublicForm.tsx` | Field errors, success panel, hidden honeypot field `company` |
 | Server actions | `web/src/app/suggest/actions.ts` | `suggestPlace`, `suggestEdit`, `reportPlace`: honeypot check, `ensureGuest()`, client IP via `clientIp(headers())`, maps service errors to form state; unknown errors logged by error code only |
 | Intake service | `web/src/lib/submissions/service.ts` | Validates, checks limits (`LIMITS`), computes duplicates, inserts the row + `submission.create` audit in one transaction |
-| Schemas | `web/src/lib/submissions/schemas.ts` | `newPlaceSchema`, `editSchema` (`EDITABLE_FIELDS`), `reportSchema` (`REPORT_REASONS`), `decisionNoteSchema` |
+| Schemas | `web/src/lib/submissions/schemas.ts` | `newPlaceSchema`, `editSchema` (`EDITABLE_FIELDS`), `reportSchema` (`REPORT_REASONS`, `REQUEST_REASONS`, `RELATIONSHIPS`; requester fields required only for removal requests, then dropped from other reports), `decisionNoteSchema` |
+| Removal page and legal pages | `web/src/app/removal/page.tsx`, `web/src/app/terms/page.tsx`, `web/src/app/privacy/page.tsx`, shared facts in `web/src/lib/legal.ts`, footer `web/src/components/SiteFooter.tsx` | Explain the process; "Request removal" deep links go to `/suggest/edit?place=…&reason=owner_unlist\|photo_removal#report` (report form shown first, reason preselected; `&photo=<id>` preselects a photo) |
+| Photo thumbnails for the request form | `listPublicPhotos` in `web/src/lib/submissions/options.ts` | Approved photos of the place, cover first, 480px variant |
 | Pin parsing | `web/src/lib/submissions/location.ts` | `parseLocation` (pure, no I/O), `isShortMapsLink`, `inPhilippines` (`PH_BOUNDS`), `mapsPinUrl` |
 | Form options | `web/src/lib/submissions/options.ts` | `listSuggestOptions` (active destinations, categories), `findPublicPlace` |
 | Review service | `web/src/lib/submissions/review.ts` | Queue list/counts/detail and approve/reject/merge — see [moderation](../moderation/architecture.md) |
@@ -67,4 +69,4 @@ flowchart LR
 |---|---|
 | `new_place` | `{ name, destinationId, categoryId, lat, lng, area, address, description, why, links[] }` (pin rounded to 6 decimals; up to 5 links) |
 | `edit` | `{ changes: { <field>: value, lat?, lng? }, note }` — only fields that differ from the current place |
-| `report` | `{ reason: closed \| duplicate \| inappropriate \| other, note }` |
+| `report` | `{ reason, note }`; reason is `owner_unlist` \| `photo_removal` \| `wrong_info` \| `closed` \| `duplicate` \| `inappropriate` \| `other`. Removal requests (`owner_unlist`, `photo_removal`) also carry `requester: { name, email (lowercased), relationship: owner \| manager \| photographer }`; `photo_removal` carries `photos: string[] \| "all"` (photo ids of the place, or every approved photo at decision time). The requester is personal data: it lives only in the payload, is shown only on `/admin/queue/[id]`, never goes into `audit_log`, and must be purged within 12 months of the decision (see [docs/legal.md](../../legal.md); not yet implemented) |

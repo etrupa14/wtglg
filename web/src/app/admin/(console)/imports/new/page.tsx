@@ -4,6 +4,7 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { destinations } from "@/db/schema";
 import { requireCanAnywhere } from "@/lib/auth/session";
+import { facebookFetchEnabled } from "@/lib/feature-flags";
 import { can } from "@/lib/permissions";
 import { allCategories } from "../../places/queries";
 import { ImportForm } from "../ImportForm";
@@ -30,7 +31,7 @@ export default async function NewImportPage() {
           <p className="help">{options.length === 0 ? "There is no destination you may import into. Ask an admin to check your access." : "There are no categories yet. Ask an admin to add one."}</p>
         </div>
       ) : (
-        <ImportForm destinations={options} categories={categories} />
+        <ImportForm destinations={options} categories={categories} facebookFetch={facebookFetchEnabled()} />
       )}
     </>
   );

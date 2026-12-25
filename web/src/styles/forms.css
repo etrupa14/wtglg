@@ -1,0 +1,162 @@
+/* Public forms (suggest a place, edit / report, add a photo, staff sign-in): calm cards, big touch targets, a bar that stays in reach.
+   Same look as the staff place editor (place-form.css), under its own prefix so the two can change apart. Tokens only. */
+
+.fm { display: flex; flex-direction: column; gap: var(--space-4); width: 100%; }
+.fm-stack { display: flex; flex-direction: column; gap: var(--space-6); }
+
+/* Cards */
+.fm-card { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-5); background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.fm-card-head { display: flex; flex-direction: column; gap: var(--space-1); }
+.fm-card-title { margin: 0; font: 700 18px/24px var(--font-sans); letter-spacing: -0.01em; color: var(--ink); }
+.fm-card-body { display: flex; flex-direction: column; gap: var(--space-5); }
+.fm-sub { padding: var(--space-4); border-radius: var(--radius-md); background: var(--surface-alt); gap: var(--space-4); display: flex; flex-direction: column; }
+.fm-sub .help { margin: 0; }
+@media (max-width: 640px) { .fm-card { padding: var(--space-4); border-radius: var(--radius-md); } }
+
+/* Calm note (small, muted) */
+.fm-note { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0 0 var(--space-4); color: var(--ink-muted); font: 400 13px/18px var(--font-sans); }
+.fm-note svg { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--violet); }
+.fm-note a, .fm-legal a { color: inherit; }
+
+/* Fields */
+.fm-field { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.fm-fieldset { margin: 0; padding: 0; border: 0; }
+.fm-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.fm-label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: 0; font: 600 15px/20px var(--font-sans); color: var(--ink); }
+.fm-optional { color: var(--ink-muted); font: 400 13px/20px var(--font-sans); }
+.fm-input { width: 100%; height: 52px; font-size: 16px; }
+.fm-textarea { width: 100%; min-height: 104px; height: auto; padding: var(--space-3) var(--space-4); font: 400 16px/1.5 var(--font-sans); resize: vertical; }
+.fm-input[aria-invalid="true"], .fm-textarea[aria-invalid="true"] { border-color: var(--danger); }
+.fm-counter { flex: none; color: var(--ink-muted); font: 400 13px/20px var(--font-sans); font-variant-numeric: tabular-nums; }
+.fm-counter-near { color: var(--warning); }
+.fm-counter-over { color: var(--danger); font-weight: 600; }
+.fm-select { position: relative; }
+.fm-select select { appearance: none; padding-right: var(--space-12); cursor: pointer; }
+.fm-select > svg { position: absolute; right: var(--space-4); top: 50%; width: 18px; height: 18px; margin-top: -9px; color: var(--ink-muted); pointer-events: none; }
+.fm .input:focus, .fm .fm-input:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+.fm-inline { display: flex; align-items: center; gap: var(--space-2); }
+.fm-inline svg { width: 16px; height: 16px; flex: none; }
+.fm-warn { color: var(--warning); }
+.fm-ok { color: var(--success); }
+.fm-hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+
+/* Chips: pick one (native radios, so arrow keys work) */
+.fm-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.fm-chip {
+  position: relative; display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-4);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--ink);
+  font: 600 15px/20px var(--font-sans); cursor: pointer; user-select: none; transition: background-color .12s ease, border-color .12s ease;
+}
+.fm-chip:hover { background: var(--surface-alt); }
+.fm-choice-input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.fm-chip:has(.fm-choice-input:checked) { background: var(--ink); border-color: var(--ink); color: var(--ink-inverse); }
+.fm-chip:has(.fm-choice-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.fm-fieldset:has([aria-invalid="true"]) .fm-chip { border-color: var(--danger); }
+
+/* Choice cards: big tap targets with a title and one line (radio or checkbox) */
+.fm-choices { display: grid; gap: var(--space-3); grid-template-columns: 1fr; }
+@media (min-width: 560px) { .fm-choices-2 { grid-template-columns: 1fr 1fr; } }
+.fm-pick {
+  position: relative; display: flex; align-items: center; gap: var(--space-3); min-height: 64px; padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--ink);
+  cursor: pointer; transition: border-color .12s ease, box-shadow .12s ease, background-color .12s ease;
+}
+.fm-pick:hover { background: var(--surface-alt); }
+.fm-pick:has(input:checked) { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.fm-pick:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.fm-pick > input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.fm-pick-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-md); background: var(--violet-tint); color: var(--violet); }
+.fm-pick-icon svg { width: 20px; height: 20px; }
+.fm-pick-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.fm-pick-title { font: 600 15px/20px var(--font-sans); color: var(--ink); }
+.fm-pick-body { font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+.fm-pick-tick { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--border-strong); color: transparent; }
+.fm-pick-tick svg { width: 14px; height: 14px; }
+.fm-pick:has(input:checked) .fm-pick-tick { background: var(--ink); border-color: var(--ink); color: var(--ink-inverse); }
+.fm-pick-box .fm-pick-tick { border-radius: var(--radius-sm); }
+.fm-pick-compact { min-height: 52px; }
+.fm-fieldset:has([aria-invalid="true"]) .fm-pick { border-color: var(--danger); }
+.fm-pick-rights { background: var(--violet-tint); border-color: var(--violet); align-items: flex-start; }
+.fm-pick-rights:hover { background: var(--violet-tint); }
+.fm-pick-rights .fm-pick-tick { margin-top: 1px; }
+.fm-pick-rights:has(input:checked) { border-color: var(--violet); box-shadow: 0 0 0 1px var(--violet); }
+.fm-pick-rights:has(input:checked) .fm-pick-tick { background: var(--violet); border-color: var(--violet); color: var(--on-violet); }
+
+/* Photo choices (removal request) */
+.fm-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: var(--space-2); }
+.fm-photo { position: relative; display: block; aspect-ratio: 1 / 1; border-radius: var(--radius-md); overflow: hidden; cursor: pointer; border: 2px solid transparent; }
+.fm-photo:has(input:checked) { border-color: var(--ink); }
+.fm-photo:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.fm-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fm-photo input { position: absolute; top: var(--space-1); left: var(--space-1); width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
+
+/* Pin: preview card and "use my location" */
+.fm-pin { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface-alt); font: 400 14px/20px var(--font-sans); color: var(--ink); }
+.fm-pin > svg { width: 18px; height: 18px; color: var(--violet); flex: none; }
+.fm-pin-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.fm-pin-title { font-weight: 600; }
+.fm-pin-coords { font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+.fm-pin-link { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ink); font-weight: 600; }
+.fm-pin-link svg { width: 14px; height: 14px; }
+.fm-pin .icon-btn { width: 36px; height: 36px; }
+.fm-pin .icon-btn svg { width: 16px; height: 16px; }
+.fm-locate { align-self: flex-start; gap: var(--space-2); }
+.fm-locate svg { width: 16px; height: 16px; }
+
+/* Action bar: sticks to the bottom of the screen while the form is longer than it */
+.fm-bar {
+  position: sticky; bottom: 0; z-index: 15; display: flex; flex-direction: column; gap: var(--space-2);
+  margin: var(--space-2) calc(var(--space-4) * -1) 0; padding: var(--space-3) var(--space-4); padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
+  background: var(--surface-raised); border-top: 1px solid var(--border);
+}
+.fm-bar .btn { width: 100%; }
+.fm-fine { margin: 0; font-size: 13px; line-height: 18px; }
+.fm-fine a { color: inherit; }
+.fm-legal { margin: 0; text-align: center; font-size: 13px; line-height: 18px; }
+@media (min-width: 641px) {
+  .fm-bar { margin-inline: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-float); }
+}
+
+/* Success */
+.fm-success { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-12) var(--space-4); text-align: center; }
+.fm-success-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--radius-pill); background: var(--success-tint); color: var(--success); }
+.fm-success-icon svg { width: 28px; height: 28px; }
+.fm-success-title { margin: 0; font: 800 24px/32px var(--font-sans); letter-spacing: -0.02em; color: var(--ink); }
+.fm-success-actions { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; max-width: 320px; margin-top: var(--space-3); }
+
+/* Photo uploader */
+.fm-drop {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-6) var(--space-4); text-align: center;
+  border: 2px dashed var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-alt); transition: border-color .12s ease, background-color .12s ease;
+}
+.fm-drop[data-over="true"] { border-color: var(--violet); background: var(--violet-tint); }
+.fm-drop-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--radius-pill); background: var(--violet-tint); color: var(--violet); }
+.fm-drop-icon svg { width: 24px; height: 24px; }
+.fm-drop-actions { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; max-width: 320px; }
+.fm-drop-actions .btn svg { width: 18px; height: 18px; }
+/* Camera capture only makes sense where there is a camera to open; desktops get "Choose" only. */
+@media (hover: hover) and (pointer: fine) { .fm-camera { display: none; } }
+.fm-preview { position: relative; border-radius: var(--radius-lg); overflow: hidden; background: var(--surface-alt); max-height: 320px; display: grid; place-items: center; }
+.fm-preview img { display: block; max-width: 100%; max-height: 320px; object-fit: contain; }
+.fm-preview .btn { position: absolute; right: var(--space-2); bottom: var(--space-2); box-shadow: var(--shadow-float); }
+.fm-progress { display: flex; flex-direction: column; gap: var(--space-1); }
+.fm-progress progress { width: 100%; height: 8px; accent-color: var(--violet); }
+.fm-spin { width: 16px; height: 16px; animation: fm-spin 1s linear infinite; }
+@keyframes fm-spin { to { transform: rotate(360deg); } }
+.fm-status { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: 400 14px/20px var(--font-sans); color: var(--ink-muted); }
+.fm-done { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-lg); background: var(--success-tint); }
+.fm-done-title { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: 600 16px/24px var(--font-sans); color: var(--success); }
+.fm-done-title svg { width: 20px; height: 20px; flex: none; }
+@media (prefers-reduced-motion: reduce) { .fm-spin { animation: none; } .fm-chip, .fm-pick, .fm-drop { transition: none; } }
+
+/* Sign-in */
+.fm-auth { min-height: 100dvh; display: grid; place-items: center; padding: var(--space-4); }
+.fm-auth-card { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-8) var(--space-6); background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-xl); box-shadow: var(--shadow-card); }
+.fm-auth-head { display: flex; flex-direction: column; gap: var(--space-2); }
+.fm-auth-head .wordmark { margin: 0 0 var(--space-3); }
+.fm-auth-title { margin: 0; font: 800 28px/34px var(--font-sans); letter-spacing: -0.02em; }
+.fm-auth-sent { align-items: center; text-align: center; padding: var(--space-4) 0 0; }
+.fm-auth-sent .fm-success-icon { background: var(--blue-tint); color: var(--blue); }
+.fm-banner { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--danger-tint); color: var(--danger); font: 600 14px/20px var(--font-sans); }
+.fm-banner svg { width: 18px; height: 18px; flex: none; }
+.fm-fieldset > legend { margin-bottom: var(--space-2); }

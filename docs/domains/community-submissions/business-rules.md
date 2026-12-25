@@ -27,6 +27,12 @@ Name (≤ 120), an active destination, an existing category, pin, "what makes it
 **BR-9 One open report per guest, place and reason.**
 A repeat report returns the existing pending one without consuming the limit. `other` needs details. Enforced: `submitReport`.
 
+**BR-9a Removal requests identify the requester.**
+`owner_unlist` and `photo_removal` need a name, a valid email and a relationship (owner/manager; photographer/owner/manager for photos), and `photo_removal` needs one approved photo of that place or "all". The form says why (to verify and reply) and links /privacy. Ordinary reports never store these fields even if sent. Dedup for photo requests also compares the chosen photos. Requests are not verified automatically and nothing is hidden until staff act (an unverified claim could otherwise unlist a competitor). Enforced: `reportSchema`, `submitReport`.
+
+**BR-9b Staff actions for removal requests.**
+On `/admin/queue/[id]` an owner request has "Hide this place" ticked by default (`approveSubmission(id, staff, { hidePlace: true })` → `hidePlace(…, "Owner asked to be unlisted")`, needs place permission). A photo request lists the place's photos with the named ones ticked; approving calls `setPhotoStatus(photoId, "rejected")` for each ticked photo (needs `photo.approve` for the destination; ids must belong to the report's place), which deletes the served copies at once. An optional note is kept as `decision_note`. Staff reply to the requester by email by hand. In `/admin/review` these show first with the chips "Owner wants it unlisted" / "Photo removal request". Enforced: `approveSubmission`, `lib/review`.
+
 **BR-10 Approved suggestions become community picks.**
 Approving a `new_place` with `origin = community` creates the place as approved with `is_community_pick = true` (staff can override), which shows the `community` tag publicly. Enforced: `approveSubmission` in `web/src/lib/submissions/review.ts`, `web/src/lib/data/index.ts`.
 
@@ -55,3 +61,5 @@ Payloads are rendered as text; in the queue only `http(s)` links are clickable. 
 - **No "my suggestions" page** and no feedback to the guest on the decision.
 - The per-IP limit is process-local (fine for the single-instance deploy).
 - Visitors can't suggest photos through `/suggest`; they use "Add a photo" on the place page.
+- **Removal-request follow-ups** (promised in /terms and /privacy, not in code; see [docs/legal.md](../../legal.md)): no email to staff when a request arrives, no reply sent to the requester, requester name/email not purged after 12 months, a hidden place can be suggested and approved again (staff see it as a duplicate candidate only), the original of a removed photo stays in storage.
+- Multi-photo removal is not atomic: photos rejected before a later failure stay rejected while the submission stays pending.

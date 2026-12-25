@@ -1,5 +1,5 @@
 # Production image for the wtglg web app (Next.js standalone server).
-# Built for linux/arm64 (AWS Graviton) in CI; works on amd64 too.
+# Built for linux/amd64 (AWS Lightsail is x86_64) in CI; works on arm64 too.
 
 FROM node:22-alpine AS deps
 WORKDIR /app

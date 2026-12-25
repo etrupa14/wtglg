@@ -11,6 +11,9 @@
 | No Approve/Reject buttons on a place | Staff member has `place.edit` but not `place.approve` there, or the status offers none (`merged`) | Expected; see [roles](./roles.md). |
 | "Place … was rejected; re-open it before approving" | Approving a rejected place | Use Re-open, then Approve. |
 | A place is missing from the admin list | It is `merged` (hidden unless you filter Status = merged), or in a destination outside your scope | Filter by status `merged`; check scopes. |
+| No "Fill from Facebook" / "Refetch from Facebook" button | `FACEBOOK_FETCH_ENABLED` is not exactly `true` (default off) | Set it in `.env` and restart; the Meta app must also be set up (`FACEBOOK_APP_ID/SECRET`). |
+| Tags card says "No tags have been set up yet" | `tags` table empty (migration ran, seed didn't) | `npm run db:seed` |
+| Save says "One of the tags no longer exists" | A tag was deleted after the form was opened | Reload the page and pick again. |
 | Can't change a place's Facebook/Instagram link | Social identifiers are read-only on edit (known gap) | Fix in SQL (`place_identifiers`) or merge with a record that has the right one. |
 | Live duplicate check says "unavailable" | `checkDuplicates` threw (DB error) | Saving still works; identifier collisions are checked on save. Check the server log. |
 | `PlaceValidationError: lat and lng must be changed together` | Patch had one coordinate | Send both. |

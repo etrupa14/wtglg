@@ -26,7 +26,15 @@ export type CategorySlug =
 
 export type Category = { slug: CategorySlug; name: string; plural: string };
 
-export type PlaceTag = "gem" | "community";
+/** Staff highlights shown as badges, in badge priority order: author verified, hidden gem, community pick. */
+export type PlaceTag = "verified" | "gem" | "community";
+
+/**
+ * A tag staff picked from the shared list (Vibe: Intimate, Price: ₱₱ Mid-range, Coffee & craft: ..., see the `tags` table)
+ * as it appears on a place. `group` is the heading's label, as shown for the place's category; `single` = a pick-one group
+ * (Price), shown next to the category; `scoped` = a category's own group (Coffee & craft).
+ */
+export type PlaceLabel = { slug: string; label: string; group: string; groupSlug: string; single: boolean; scoped: boolean };
 
 export type PlaceStatus = "pending" | "approved" | "rejected" | "hidden" | "merged";
 
@@ -56,6 +64,10 @@ export type Place = {
   /** Display name of the category from the database (absent on sample data; see placeCategoryName). */
   categoryName?: string;
   tags: PlaceTag[];
+  /** Tags from the shared list, in display order. Empty when none are set. */
+  labels: PlaceLabel[];
+  /** When a staff member visited and checked the details (ISO); absent = not author verified. */
+  verifiedAt?: string;
   status: PlaceStatus;
   location: { lat: number; lng: number };
   area: string;

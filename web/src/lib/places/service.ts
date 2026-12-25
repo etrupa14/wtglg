@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { destinations, photos, placeIdentifiers, planItems, places, slugRedirects } from "@/db/schema";
+import { destinations, photos, placeIdentifiers, placeTags, planItems, places, slugRedirects } from "@/db/schema";
 import { writeAudit } from "../audit";
 import { revalidatePublicData } from "../data";
 import {
@@ -17,6 +17,7 @@ import {
 import { can, type Action, type StaffActor } from "../permissions";
 import { db, type CreateActor, type Executor, type Tx } from "./db";
 import { DuplicateIdentifierError, InvalidPlaceStateError, PlaceNotFoundError, PlacePermissionError, PlaceValidationError } from "./errors";
+import { mergeableTags, placeTagSlugs, resolvePlaceTags, setPlaceTags, sortedSlugs } from "./tags";
 
 export type PlaceRow = typeof places.$inferSelect;
 
@@ -53,13 +54,30 @@ const createSchema = z.object({
   isCommunityPick: placeFields.isCommunityPick.default(false),
 });
 const patchSchema = z.object(placeFields).partial().strict();
+/** Tag slugs as sent by a form or script; whether each one exists and applies is checked by resolvePlaceTags. */
+const tagSlugsSchema = z.array(z.string().trim().min(1).max(60)).max(30).optional();
 
 export type CreatePlaceInput = z.input<typeof createSchema> & {
   /** Extra identity signals (Facebook page, Instagram, Google place id, ...). Phone and website are derived from their fields. */
   identifierFields?: IdentifierFields;
   identifiers?: Identifier[];
+  /** Tag slugs (e.g. "parking"): active and applying to the category, at most one per pick-one group. */
+  tagSlugs?: string[];
+  /** "Author verified": the acting staff member has been there and checked the details. Needs place.approve. */
+  authorVerified?: boolean;
 };
-export type UpdatePlacePatch = z.input<typeof patchSchema>;
+export type UpdatePlacePatch = z.input<typeof patchSchema> & {
+  /**
+   * Replaces the place's tags when given (an empty array clears them); left alone when undefined, except that a
+   * category change drops the tags that don't apply to the new category.
+   */
+  tagSlugs?: string[];
+  /**
+   * true stamps verified_at/verified_by (the acting staff member) unless already verified (the first date is kept);
+   * false clears both; undefined leaves them. A change needs place.approve.
+   */
+  authorVerified?: boolean;
+};
 
 function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
   const result = schema.safeParse(value);
@@ -75,6 +93,7 @@ const snapshot = (p: PlaceRow) => ({
   description: p.description, area: p.area, address: p.address, lat: p.location.y, lng: p.location.x,
   phone: p.phone, website: p.website, hours: p.hours, tip: p.tip, isHiddenGem: p.isHiddenGem, isCommunityPick: p.isCommunityPick,
   mergedIntoId: p.mergedIntoId, publishedAt: p.publishedAt?.toISOString() ?? null,
+  verifiedAt: p.verifiedAt?.toISOString() ?? null, verifiedById: p.verifiedById,
 });
 
 /** Permission check done inside the service, so no caller can skip it. `destinationId` is that of the place touched. */
@@ -162,13 +181,15 @@ async function slugFor(tx: Tx, destinationId: string, destinationSlug: string, n
  * `findMatches` first to show the fuzzy candidates.
  */
 export async function createPlace(input: CreatePlaceInput, actor: CreateActor): Promise<PlaceRow> {
-  const { identifierFields, identifiers: extra, ...rest } = input;
+  const { identifierFields, identifiers: extra, tagSlugs: rawTags, authorVerified, ...rest } = input;
   const data = parse(createSchema, rest);
+  const tagSlugs = parse(tagSlugsSchema, rawTags) ?? [];
   if (actor.type !== "staff" && (actor as { approve?: boolean }).approve) throw new PlaceValidationError("Only staff can approve a place on creation");
+  if (actor.type !== "staff" && authorVerified) throw new PlaceValidationError("Only staff can mark a place as author verified");
   const approve = actor.type === "staff" && Boolean(actor.approve);
   if (actor.type === "staff") {
     authorize(actor.staff, "place.edit", data.destinationId);
-    if (approve) authorize(actor.staff, "place.approve", data.destinationId);
+    if (approve || authorVerified) authorize(actor.staff, "place.approve", data.destinationId);
   }
   const auditActor = actor.type === "staff" ? staffAudit(actor.staff) : actor;
 
@@ -183,6 +204,7 @@ export async function createPlace(input: CreatePlaceInput, actor: CreateActor): 
     if (!destination) throw new PlaceValidationError(`Destination ${data.destinationId} does not exist`);
 
     await assertIdentifiersFree(tx, identifiers);
+    const tagRows = await resolvePlaceTags(tx, { wanted: tagSlugs, categoryId: data.categoryId, current: [] });
     const slug = await slugFor(tx, destination.id, destination.slug, data.name);
 
     const [created] = await tx
@@ -204,13 +226,18 @@ export async function createPlace(input: CreatePlaceInput, actor: CreateActor): 
         tip: data.tip,
         isHiddenGem: data.isHiddenGem,
         isCommunityPick: data.isCommunityPick,
+        ...(authorVerified && actor.type === "staff" ? { verifiedAt: new Date(), verifiedById: actor.staff.id } : {}),
         status: approve ? "approved" : "pending",
         publishedAt: approve ? new Date() : null,
         createdById: actor.type === "staff" ? actor.staff.id : null,
       })
       .returning();
     if (identifiers.length) await tx.insert(placeIdentifiers).values(identifiers.map((i) => ({ placeId: created.id, ...i })));
-    await writeAudit(tx, { actor: auditActor, action: "place.create", entityType: "place", entityId: created.id, after: { ...snapshot(created), identifiers } });
+    await setPlaceTags(tx, created.id, tagRows.map((t) => t.id));
+    await writeAudit(tx, {
+      actor: auditActor, action: "place.create", entityType: "place", entityId: created.id,
+      after: { ...snapshot(created), identifiers, tags: sortedSlugs(tagRows.map((t) => t.slug)) },
+    });
     return { place: created, slugs: [destination.slug] };
   });
 
@@ -225,7 +252,10 @@ export async function createPlace(input: CreatePlaceInput, actor: CreateActor): 
  * working through a redirect. Changing phone or website keeps the derived identifiers in step.
  */
 export async function updatePlace(id: string, patch: UpdatePlacePatch, staff: StaffActor): Promise<PlaceRow> {
-  const data = parse(patchSchema, patch);
+  const { tagSlugs: rawTags, authorVerified, ...fields } = patch;
+  const data = parse(patchSchema, fields);
+  if (authorVerified !== undefined && typeof authorVerified !== "boolean") throw new PlaceValidationError("authorVerified must be true or false");
+  const tagSlugs = parse(tagSlugsSchema, rawTags);
 
   const { place, slugs, visible } = await db.transaction(async (tx) => {
     const before = await lockPlace(tx, id);
@@ -239,6 +269,11 @@ export async function updatePlace(id: string, patch: UpdatePlacePatch, staff: St
       if (data[key] !== undefined) Object.assign(set, { [key]: data[key] });
     }
     if (data.address !== undefined) Object.assign(set, { address: data.address, addressNormalized: normalizeAddress(data.address) });
+    // Author verified: only a real change counts (re-saving "on" keeps the first date), and it needs place.approve.
+    if (authorVerified !== undefined && authorVerified !== Boolean(before.verifiedAt)) {
+      authorize(staff, "place.approve", before.destinationId);
+      Object.assign(set, authorVerified ? { verifiedAt: new Date(), verifiedById: staff.id } : { verifiedAt: null, verifiedById: null });
+    }
     if ((data.lat === undefined) !== (data.lng === undefined)) throw new PlaceValidationError("lat and lng must be changed together");
     if (data.lat !== undefined && data.lng !== undefined) set.location = point(data.lat, data.lng);
 
@@ -259,7 +294,23 @@ export async function updatePlace(id: string, patch: UpdatePlacePatch, staff: St
       }
     }
 
-    if (!Object.keys(set).length) return { place: before, slugs: [], visible: false };
+    // Tags: replace when the caller sent them, or drop the ones a new category doesn't allow; save only if they differ.
+    const tagsBefore = sortedSlugs(await placeTagSlugs(tx, id));
+    let tagsAfter = tagsBefore;
+    const categoryChanged = data.categoryId !== undefined && data.categoryId !== before.categoryId;
+    if (tagSlugs !== undefined || categoryChanged) {
+      const tagRows = await resolvePlaceTags(tx, { wanted: tagSlugs, categoryId: data.categoryId ?? before.categoryId, current: tagsBefore });
+      const next = sortedSlugs(tagRows.map((t) => t.slug));
+      if (JSON.stringify(next) !== JSON.stringify(tagsBefore)) {
+        await setPlaceTags(tx, id, tagRows.map((t) => t.id));
+        tagsAfter = next;
+      }
+    }
+    const tagsChanged = tagsAfter !== tagsBefore;
+
+    if (!Object.keys(set).length && !tagsChanged) return { place: before, slugs: [], visible: false };
+    // A tags-only edit still marks the place as updated.
+    if (!Object.keys(set).length) set.updatedAt = new Date();
 
     // Keep identifiers derived from phone/website in step with the fields.
     const next = { phone: "phone" in set ? set.phone : before.phone, website: "website" in set ? set.website : before.website };
@@ -274,8 +325,8 @@ export async function updatePlace(id: string, patch: UpdatePlacePatch, staff: St
     if (added.length) await tx.insert(placeIdentifiers).values(added.map((i) => ({ placeId: id, ...i }))).onConflictDoNothing();
 
     const [after] = await tx.update(places).set(set).where(eq(places.id, id)).returning();
-    const b = snapshot(before);
-    const a = snapshot(after);
+    const b = { ...snapshot(before), tags: tagsBefore };
+    const a = { ...snapshot(after), tags: tagsAfter };
     const keys = (Object.keys(a) as (keyof typeof a)[]).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
     await writeAudit(tx, {
       actor: staffAudit(staff), action: "place.update", entityType: "place", entityId: id,
@@ -414,6 +465,10 @@ export async function mergePlaces(sourceId: string, targetId: string, staff: Sta
       ),
     );
     const movedPlanItems = await tx.update(planItems).set({ placeId: targetId }).where(eq(planItems.placeId, sourceId)).returning({ planId: planItems.planId });
+
+    // Tags: the survivor gains the duplicate's, where they apply to its category (and a pick-one group is still free).
+    const gained = await mergeableTags(tx, { source: await placeTagSlugs(tx, sourceId), target: await placeTagSlugs(tx, targetId), categoryId: target.categoryId });
+    if (gained.length) await tx.insert(placeTags).values(gained.map((tagId) => ({ placeId: targetId, tagId }))).onConflictDoNothing();
 
     // URLs: the source slug (and any older redirects to it) now lead to the target.
     await tx.update(slugRedirects).set({ placeId: targetId }).where(eq(slugRedirects.placeId, sourceId));

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "@/styles/submissions.css";
+import "@/styles/forms.css";
 
 export const metadata: Metadata = { title: "Suggest a place" };
 

@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { auditLog, categories, destinations, guests, photos, places, user } from "@/db/schema";
 import { photoSrc } from "@/lib/photos/url";
 import { deleteObject, getObject, headObject } from "@/lib/storage";
-import { enqueuePhotoProcessing, startWorkers, stopJobs } from "@/lib/jobs";
+import { RETENTION_CRON, RETENTION_QUEUE, enqueuePhotoProcessing, getBoss, startWorkers, stopJobs } from "@/lib/jobs";
 import {
   PhotoIntakeError,
   confirmPhotoUploaded,
@@ -31,6 +31,14 @@ vi.mock("@/lib/storage", async (importOriginal) => {
     },
   };
 });
+
+// Spies that still call the real thing: how often a photo was queued, and when the CDN cache was invalidated.
+vi.mock("@/lib/jobs", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/jobs")>();
+  return { ...real, enqueuePhotoProcessing: vi.fn(real.enqueuePhotoProcessing) };
+});
+vi.mock("@/lib/storage/cdn", () => ({ invalidatePhotoCache: vi.fn(async () => true) }));
+import { invalidatePhotoCache } from "@/lib/storage/cdn";
 
 const tag = `t${Date.now()}`;
 const ids = { destination: "", category: "", place: "", guest: "" };
@@ -171,7 +179,10 @@ describe("photo intake", () => {
     const meta = await sharp(Buffer.from(await res.arrayBuffer())).metadata();
     expect(meta.width).toBe(960);
     expect(meta.exif).toBeUndefined();
-    expect(await getObject(row.storageKey)).toHaveLength(bytes.length);
+    // The private original is re-saved without metadata, so it no longer carries GPS either.
+    const originalMeta = await sharp(await getObject(row.storageKey)).metadata();
+    expect(originalMeta.format).toBe("jpeg");
+    expect(originalMeta.exif).toBeUndefined();
   });
 
   it("confirm fails when nothing was uploaded", async () => {
@@ -180,6 +191,52 @@ describe("photo intake", () => {
     const owner = { guestId: ids.guest };
     await expect(confirmPhotoUploaded(req.photoId, owner)).rejects.toMatchObject({ code: "upload_missing" });
     await expect(confirmPhotoUploaded(crypto.randomUUID(), owner)).rejects.toMatchObject({ code: "photo_not_found" });
+  });
+
+  it("confirm is one-shot: a second confirm is refused and doesn't queue again", async () => {
+    const req = await upload(await jpegWithGps());
+    const queued = vi.mocked(enqueuePhotoProcessing);
+    queued.mockClear();
+    await confirmPhotoUploaded(req.photoId, { guestId: ids.guest });
+    await expect(confirmPhotoUploaded(req.photoId, { guestId: ids.guest })).rejects.toMatchObject({ code: "already_confirmed" });
+    expect(queued).toHaveBeenCalledTimes(1);
+    // Concurrent confirms: exactly one wins.
+    const req2 = await upload(await jpegWithGps());
+    queued.mockClear();
+    const results = await Promise.allSettled([1, 2, 3].map(() => confirmPhotoUploaded(req2.photoId, { guestId: ids.guest })));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(queued).toHaveBeenCalledTimes(1);
+    const [row] = await db.select().from(photos).where(eq(photos.id, req2.photoId));
+    expect(row.confirmedAt).toBeInstanceOf(Date);
+  });
+
+  it("confirm after approval is refused, so an approved photo's file can't be swapped", async () => {
+    const req = await upload(await jpegWithGps());
+    await confirmPhotoUploaded(req.photoId, { guestId: ids.guest });
+    await processPhoto(req.photoId);
+    await setPhotoStatus(req.photoId, "approved", staff());
+    // The uploader's presigned URL is still valid for ten minutes: put different bytes, then try to confirm.
+    const evil = await sharp({ create: { width: 10, height: 10, channels: 3, background: "#000" } }).png().toBuffer();
+    await fetch(req.uploadUrl, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: new Uint8Array(evil) });
+    const queued = vi.mocked(enqueuePhotoProcessing);
+    queued.mockClear();
+    await expect(confirmPhotoUploaded(req.photoId, { guestId: ids.guest })).rejects.toMatchObject({ code: "already_confirmed" });
+    expect(queued).not.toHaveBeenCalled();
+    // Never confirmed but already approved (e.g. a staff-side decision): still refused.
+    const [other] = await db.select().from(photos).where(eq(photos.id, req.photoId));
+    await db.update(photos).set({ confirmedAt: null, processedAt: null }).where(eq(photos.id, other.id));
+    await expect(confirmPhotoUploaded(req.photoId, { guestId: ids.guest })).rejects.toMatchObject({ code: "already_confirmed" });
+    expect(queued).not.toHaveBeenCalled();
+  });
+
+  it("signs the content type (real S3 rejects another type; S3Mock doesn't verify signatures, so check the signature and a real PUT)", async () => {
+    const bytes = await jpegWithGps();
+    const req = await requestGuestPhotoUpload({ placeId: ids.place, contentType: "image/jpeg", sizeBytes: bytes.length, rightsConfirmed: true }, ids.guest);
+    photoIds.push(req.photoId);
+    expect(new URL(req.uploadUrl).searchParams.get("X-Amz-SignedHeaders")).toContain("content-type");
+    expect(req.headers).toEqual({ "Content-Type": "image/jpeg" });
+    const right = await fetch(req.uploadUrl, { method: "PUT", headers: req.headers, body: new Uint8Array(bytes) });
+    expect(right.ok).toBe(true);
   });
 
   it("only the submitter can confirm an upload", async () => {
@@ -213,6 +270,20 @@ describe("photo intake", () => {
     expect(audits.map((r) => r.action)).toEqual(expect.arrayContaining(["photo.status", "photo.set_cover"]));
   });
 
+  it("taking an approved photo back to pending also invalidates the CDN; a pending one never does", async () => {
+    const req = await upload(await jpegWithGps());
+    await processPhoto(req.photoId);
+    const invalidate = vi.mocked(invalidatePhotoCache);
+    invalidate.mockClear();
+    await setPhotoStatus(req.photoId, "rejected", staff()); // pending -> rejected: never public
+    expect(invalidate).not.toHaveBeenCalled();
+    const second = await upload(await jpegWithGps());
+    await processPhoto(second.photoId);
+    await setPhotoStatus(second.photoId, "approved", staff());
+    await setPhotoStatus(second.photoId, "pending", staff());
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith(ids.place, second.photoId);
+  });
+
   it("refuses to approve a photo that has not been processed", async () => {
     const req = await upload(await jpegWithGps());
     await expect(setPhotoStatus(req.photoId, "approved", staff())).rejects.toMatchObject({ code: "not_processed" });
@@ -224,12 +295,16 @@ describe("photo intake", () => {
     const req = await upload(await jpegWithGps());
     await processPhoto(req.photoId);
     const actor = staff();
+    const invalidate = vi.mocked(invalidatePhotoCache);
+    invalidate.mockClear();
     await setPhotoStatus(req.photoId, "approved", actor);
+    expect(invalidate).not.toHaveBeenCalled(); // publishing needs no invalidation
     const key = publicKey(req.photoId, 480);
     expect(await headObject(key)).not.toBeNull();
     expect(await headObject(processedKey(req.photoId, 480))).not.toBeNull(); // the private copy stays while approved
 
     await setPhotoStatus(req.photoId, "rejected", actor);
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith(ids.place, req.photoId);
     const [row] = await db.select().from(photos).where(eq(photos.id, req.photoId));
     expect(row).toMatchObject({ status: "rejected", variants: [], processedAt: null });
     expect(await headObject(key)).toBeNull();
@@ -385,6 +460,9 @@ describe("photo intake", () => {
     await confirmPhotoUploaded(req.photoId, { guestId: ids.guest }); // enqueues
     await startWorkers();
     await startWorkers(); // double start is a no-op
+    // The daily retention job is scheduled by the same start.
+    const schedules = await (await getBoss()).getSchedules();
+    expect(schedules.filter((s) => s.name === RETENTION_QUEUE)).toMatchObject([{ cron: RETENTION_CRON }]);
     await enqueuePhotoProcessing(req.photoId);
     await vi.waitFor(
       async () => {

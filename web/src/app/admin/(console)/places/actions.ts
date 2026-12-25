@@ -1,5 +1,6 @@
 "use server";
 
+import { expandLocationField } from "@/lib/maps-links";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { and, desc, eq, ilike, inArray, notInArray, sql } from "drizzle-orm";
@@ -7,13 +8,16 @@ import { z } from "zod";
 import { db } from "@/db";
 import { destinations, places } from "@/db/schema";
 import { requireCan, requireCanAnywhere, requireStaff } from "@/lib/auth/session";
-import { can } from "@/lib/permissions";
+import { can, canAnywhere } from "@/lib/permissions";
+import { errorCode } from "@/lib/log";
+import { recordPlaceSource } from "@/lib/imports";
 import {
   DuplicateIdentifierError,
   InvalidPlaceStateError,
   PlaceNotFoundError,
   PlacePermissionError,
   PlaceValidationError,
+  TagValidationError,
   approvePlace,
   createPlace,
   findMatches,
@@ -27,6 +31,7 @@ import {
 import { failed, invalid, isUniqueViolation, type ActionState } from "../../_lib/form";
 import { createFormSchema, duplicateQuerySchema, editFormSchema, formObject, mergeSchema, rejectSchema, type DuplicateQuery } from "./schemas";
 import { escapeLike } from "./queries";
+import { checkPageLink } from "./page-link";
 
 /** The form field each identifier kind came from, so a collision is shown next to its input. */
 const IDENTIFIER_FIELD: Record<string, string> = {
@@ -45,11 +50,25 @@ function domainFailure(err: unknown, formData: FormData): ActionState | null {
     const field = IDENTIFIER_FIELD[err.identifier.kind];
     return failed(message, formData, field ? { [field]: `Already used by ${err.existing.name}.` } : undefined);
   }
+  if (err instanceof TagValidationError) {
+    if (err.message.startsWith("Unknown tag")) return failed("One of the tags no longer exists. Reload the page and pick again.", formData, { tags: err.message });
+    return failed("Check the tags.", formData, { tags: err.message });
+  }
   if (err instanceof PlaceValidationError || err instanceof InvalidPlaceStateError) return failed(err.message, formData);
   if (err instanceof PlacePermissionError) return failed("You can't do that in this destination.", formData);
   if (err instanceof PlaceNotFoundError) return failed("That place no longer exists.", formData);
   if (isUniqueViolation(err)) return failed("Someone saved a place with the same name or identifier a moment ago. Try again.", formData);
   return null;
+}
+
+const LOCATION_HELP = "Paste a Google Maps link or “lat, lng”, e.g. 9.7869, 126.1563.";
+
+/** The form has one Location box: show coordinate errors there rather than under hidden lat/lng. */
+function locationErrors(state: ActionState, formData: FormData): ActionState {
+  const fe = state.fieldErrors;
+  if (!fe || !formData.has("location") || (!fe.lat && !fe.lng)) return state;
+  const rest = Object.fromEntries(Object.entries(fe).filter(([k]) => k !== "lat" && k !== "lng"));
+  return { ...state, fieldErrors: { ...rest, location: LOCATION_HELP } };
 }
 
 function refreshAdmin(placeId?: string) {
@@ -66,17 +85,28 @@ async function placeScope(id: string) {
 
 export async function createPlaceAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const staff = await requireStaff();
+  await expandLocationField(formData);
   const parsed = createFormSchema.safeParse(formObject(formData));
-  if (!parsed.success) return invalid(parsed.error, formData);
-  const { intent, facebook, instagram, threads, googlePlaceId, ...fields } = parsed.data;
+  if (!parsed.success) return locationErrors(invalid(parsed.error, formData), formData);
+  const { intent, facebook: facebookRaw, instagram, threads, googlePlaceId, tags, ...fields } = parsed.data;
+  // The Facebook link is optional, but when given it must be a business Page (it identifies the place).
+  let facebook = "";
+  if (facebookRaw) {
+    const page = checkPageLink(facebookRaw);
+    if (!page.ok) return failed("Fix the highlighted fields.", formData, { facebook: page.message });
+    facebook = page.pageUrl;
+  }
   // Authorise against the destination being written to (the service checks again).
   await requireCan("place.edit", { destinationId: fields.destinationId });
   if (intent === "approve") await requireCan("place.approve", { destinationId: fields.destinationId });
+  if (fields.authorVerified && !can(staff, "place.approve", { destinationId: fields.destinationId })) {
+    return failed("Only staff who can publish here can mark a place as author verified.", formData, { authorVerified: "You can't verify places in this city." });
+  }
 
   let id: string;
   try {
     const created = await createPlace(
-      { ...fields, identifierFields: { facebook, instagram, threads, googlePlaceId } },
+      { ...fields, tagSlugs: tags, identifierFields: { facebook, instagram, threads, googlePlaceId } },
       { type: "staff", staff, approve: intent === "approve" },
     );
     id = created.id;
@@ -84,6 +114,16 @@ export async function createPlaceAction(_prev: ActionState, formData: FormData):
     const known = domainFailure(err, formData);
     if (known) return known;
     throw err;
+  }
+  // The Facebook page is kept as the place's source, for reference. The place is already saved, so a failure here is only logged.
+  const sent = formData.get("sourceUrl");
+  const sourceUrl = typeof sent === "string" && sent.trim() ? sent : facebook;
+  if (typeof sourceUrl === "string" && sourceUrl.trim() && canAnywhere(staff, "import.create")) {
+    try {
+      await recordPlaceSource(staff, { url: sourceUrl, placeId: id });
+    } catch (err) {
+      console.error("[places] source link not recorded:", errorCode(err));
+    }
   }
   refreshAdmin();
   redirect(`/admin/places/${id}?saved=${intent === "approve" ? "approved" : "created"}`);
@@ -138,12 +178,16 @@ export async function checkDuplicates(query: DuplicateQuery): Promise<DuplicateC
 
 export async function updatePlaceAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const staff = await requireStaff();
+  await expandLocationField(formData);
   const parsed = editFormSchema.safeParse(formObject(formData));
-  if (!parsed.success) return invalid(parsed.error, formData);
-  const { id, ...patch } = parsed.data;
+  if (!parsed.success) return locationErrors(invalid(parsed.error, formData), formData);
+  const { id, tags, ...fields } = parsed.data;
+  const patch = { ...fields, tagSlugs: tags };
   const scope = await placeScope(id);
   if (!scope) return failed("That place no longer exists.", formData);
   await requireCan("place.edit", { destinationId: scope.destinationId });
+  // Staff without place.approve don't get the field; a forged one is ignored unless allowed (the service checks a real change too).
+  if (patch.authorVerified !== undefined && !can(staff, "place.approve", { destinationId: scope.destinationId })) delete patch.authorVerified;
 
   try {
     await updatePlace(id, patch, staff);

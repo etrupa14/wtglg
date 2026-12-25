@@ -7,12 +7,24 @@
  *   made by scripts/fetch-sample-photos.mjs and reviewed by hand), credited to their authors.
  *   For invented businesses they show a typical dish or drink, not the business. Others are placeholders.
  */
-import type { Photo, PhotoTone, Place } from "../types";
+import type { Destination, Photo, PhotoTone, Place } from "../types";
 import commons from "./sample-photos.json";
 
 export { categories } from "../categories";
 
-export { destinations } from "../../../scripts/reference-data";
+/**
+ * SAMPLE destinations: the ones the sample places below need that are NOT in the reference list
+ * (scripts/reference-data.ts — the 25 densest Luzon and Visayas cities). `npm run db:seed:sample`
+ * inserts them (if missing) into the e2e/CI database only; real environments never get them.
+ * "manila" and "makati" are reference cities, so they are not repeated here.
+ */
+export const sampleDestinations: Destination[] = [
+  { slug: "siargao", name: "Siargao", kind: "island", province: "Surigao del Norte", islandGroup: "Mindanao", center: { lat: 9.85, lng: 126.05 }, tagline: "Sample destination (test data)", isActive: true },
+  { slug: "el-nido", name: "El Nido", kind: "municipality", province: "Palawan", islandGroup: "Luzon", center: { lat: 11.1956, lng: 119.4072 }, tagline: "Sample destination (test data)", isActive: true },
+  { slug: "cebu-city", name: "Cebu City", kind: "city", province: "Cebu", islandGroup: "Visayas", center: { lat: 10.3157, lng: 123.8854 }, tagline: "Sample destination (test data)", isActive: true },
+  { slug: "baguio", name: "Baguio", kind: "city", province: "Benguet", islandGroup: "Luzon", center: { lat: 16.4023, lng: 120.596 }, tagline: "Sample destination (test data)", isActive: true },
+  { slug: "taguig-bgc", name: "Taguig (BGC)", kind: "area", province: "Metro Manila", islandGroup: "Luzon", center: { lat: 14.5509, lng: 121.0509 }, tagline: "Sample destination (test data)", isActive: true },
+];
 
 const credits = ["@islandhopper", "@mara.eats", "@jun.outdoors", "@kai.surfs", "staff", "@lakbay.ni.bea", "@tita.travels"];
 const tones: PhotoTone[] = ["blue", "violet", "neutral"];
@@ -30,7 +42,7 @@ function photos(placeId: string, captions: string[]): Photo[] {
   }));
 }
 
-type Seed = Omit<Place, "id" | "photos" | "status"> & { status?: Place["status"]; captions: string[] };
+type Seed = Omit<Place, "id" | "photos" | "status" | "labels"> & { status?: Place["status"]; captions: string[] };
 
 const seeds: Seed[] = [
   // ---------- Siargao ----------
@@ -104,5 +116,5 @@ function commonsPhotos(placeId: string, slug: string): Photo[] {
 export const places: Place[] = seeds.map(({ captions, status, ...seed }) => {
   const id = `pl_${seed.slug}`;
   const real = commonsPhotos(id, seed.slug);
-  return { ...seed, id, status: status ?? "approved", photos: real.length ? real : photos(id, captions) };
+  return { ...seed, id, labels: [], status: status ?? "approved", photos: real.length ? real : photos(id, captions) };
 });

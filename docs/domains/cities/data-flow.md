@@ -41,4 +41,4 @@ An active destination is public even with no approved places yet (its page shows
 
 ## 3. Seed
 
-`npm run db:seed` inserts the 12 reference destinations (`web/scripts/reference-data.ts`) that are missing, by slug (`on conflict do nothing`), so it is production-safe and never overwrites admin edits. Defaults on first insert: Siargao, El Nido, Cebu City, Baguio, Manila, Makati, Taguig (BGC) active; Coron, Boracay, Bohol, La Union, Dumaguete inactive. Sample places are a separate test/CI step (`npm run db:seed:sample`).
+`npm run db:seed` inserts the 25 reference cities (`web/scripts/reference-data.ts`; the densest in Luzon and Visayas, see [reference list](./reference-data.md)) that are missing, by slug (`on conflict do nothing`), so it is production-safe and never overwrites admin edits. All 25 are active on first insert, `sort_order` = density rank (1 = Manila). It never deletes: destinations from the earlier list (siargao, el-nido, ...) stay where they already exist. Sample places are a separate test/CI step (`npm run db:seed:sample`), which also inserts the sample-only destinations those places need (siargao, el-nido, cebu-city, baguio, taguig-bgc).

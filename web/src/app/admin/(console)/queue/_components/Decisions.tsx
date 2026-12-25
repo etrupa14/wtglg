@@ -67,14 +67,53 @@ export function ApproveEditForm({ id, kind, rows, pin }: { id: string; kind: str
   );
 }
 
-export function ApproveReportForm({ id, kind, canHide }: { id: string; kind: string; canHide: boolean }) {
+export type RequestPhotoOption = { id: string; status: string; credit: string; requested: boolean; previewUrl: string | null };
+
+/**
+ * Handle a report. For an owner's unlisting request, hiding the place is ticked by default; for a photo removal
+ * request, the photos the requester named are ticked and get rejected (taken off the site at once).
+ */
+export function ApproveReportForm({ id, kind, canHide, reason, photos = [] }: { id: string; kind: string; canHide: boolean; reason?: string; photos?: RequestPhotoOption[] }) {
+  const ownerRequest = reason === "owner_unlist";
+  const photoRequest = reason === "photo_removal";
+  const removable = photos.filter((p) => p.status !== "rejected");
   return (
     <QueueForm action={approveReport}>
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="kind" value={kind} />
-      {canHide && <Tick name="hidePlace" label="Also hide this place from the site" />}
+      {photoRequest && (
+        removable.length ? (
+          <fieldset className="sq-photo-pick">
+            <legend className="field-label">Take these photos down</legend>
+            {removable.map((p) => (
+              <Tick
+                key={p.id}
+                name="removePhoto"
+                value={p.id}
+                initial={p.requested}
+                label={
+                  <span className="sq-photo-option">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- presigned/staff preview */}
+                    {p.previewUrl ? <img src={p.previewUrl} alt="" /> : null}
+                    <span>{p.requested ? "Named in the request" : "Not named"} · {p.status}{p.credit ? ` · ${p.credit}` : ""}</span>
+                  </span>
+                }
+              />
+            ))}
+          </fieldset>
+        ) : (
+          <p className="help">None of the photos are on the site any more.</p>
+        )
+      )}
+      {canHide && <Tick name="hidePlace" label={ownerRequest ? "Hide this place from the site (the owner asked)" : "Also hide this place from the site"} initial={ownerRequest} />}
+      {(ownerRequest || photoRequest) && (
+        <>
+          <Area name="note" label="Note (optional, kept with the decision)" rows={2} />
+          <p className="help">Reply to the requester from the shared mailbox once it&apos;s done.</p>
+        </>
+      )}
       <div className="admin-actions">
-        <Submit>Mark handled</Submit>
+        <Submit>{ownerRequest ? "Done: record the request" : photoRequest ? "Remove ticked photos and close" : "Mark handled"}</Submit>
       </div>
     </QueueForm>
   );
@@ -87,7 +126,7 @@ export function RejectForm({ id, kind, label }: { id: string; kind: string; labe
       <input type="hidden" name="kind" value={kind} />
       <Area name="note" label="Why? (kept with the decision)" rows={2} />
       <div className="admin-actions">
-        <Submit className="btn btn-danger btn-sm">{label}</Submit>
+        <Submit className="btn btn-danger">{label}</Submit>
       </div>
     </QueueForm>
   );

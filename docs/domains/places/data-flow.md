@@ -29,7 +29,9 @@ sequenceDiagram
 
 Domain errors come back as form messages: a taken identifier is shown on its field ("Already used by X."), `InvalidPlaceStateError` / `PlaceValidationError` as the message, `PlacePermissionError` as "You can't do that in this destination.", a missing place as "That place no longer exists.". Unknown errors propagate to the error boundary.
 
-## Create (staff "create and approve", or pending)
+## Create (staff "Publish" or "Save as draft")
+
+Staff create from the one-screen editor on `/admin/places/new` ([place-editor.md](./place-editor.md)): optional Facebook link (checked on blur), Basics, About, Tags, Contact & hours, Highlights, then "Publish" or "Save as draft". `createPlaceAction` expands a short Maps link, validates the form (`tags` = comma-separated slugs), checks the Facebook link is a Page link, then calls `createPlace` with `tagSlugs`. The steps below are what the save does.
 
 ```mermaid
 sequenceDiagram
@@ -51,7 +53,8 @@ sequenceDiagram
   S->>DB: assertIdentifiersFree (hit -> DuplicateIdentifierError naming owner/survivor)
   S->>DB: slugFor: slugify(name, destSlug) then -2, -3 ... skipping places and foreign redirects
   S->>DB: INSERT places (status approved+publishedAt if approve, else pending)
-  S->>DB: INSERT place_identifiers; writeAudit place.create; COMMIT
+  S->>DB: resolvePlaceTags (unknown / inactive / not for this category / two in a pick-one group -> TagValidationError)
+  S->>DB: INSERT place_identifiers, place_tags; writeAudit place.create (after includes tags); COMMIT
   alt approved on create
     S->>Cache: expire "places" + "destination:<slug>"
   end
@@ -89,6 +92,20 @@ sequenceDiagram
 ```
 
 Only the fields present in the patch are written; absent fields keep their values (no schema defaults on update). Empty patch (or a name equal to the current one with nothing else) returns the row unchanged, without audit or revalidation.
+
+### Tags on update
+
+`updatePlace(id, { ..., tagSlugs, authorVerified })`: when `tagSlugs` is given **or the category changes**, `resolvePlaceTags` works out the new set for the (new) category: the sent slugs (validated, BR-20) plus the place's inactive tags that still apply (BR-20b); with `tagSlugs` undefined and a new category it is the current tags minus those that don't apply (BR-20a). The result is compared with the current set (sorted, de-duplicated): different → `place_tags` rows replaced and the audit `before`/`after` carry `tags`; the same → nothing is written. The edit form always sends the hidden `tags` field (only the tags shown for the chosen category). A tags-only change still bumps `updated_at` and, for an approved place, revalidates the public data like any other edit. On merge the survivor gains the duplicate's tags that apply to its category (`mergeableTags`, BR-20c).
+
+`authorVerified` (BR-23): `true` on an unverified place → `verified_at = now()`, `verified_by = staff.id`; `false` on a verified place → both null; otherwise unchanged. A change calls `authorize(place.approve)`.
+
+### Tags to visitors
+
+`queryPublicPlaces` loads the places' **active** tags and all `tag_groups` (two extra queries, no N+1). Each tag is placed under the first of its groups that applies to the place's category (`groupForCategory`; "Chain" shows under Kitchen on a Food place) and dropped if none does. `Place.labels` = `{ slug, label, group, groupSlug, single, scoped }`, sorted by group then tag order. The place page shows the pick-one tag (Price) in the category line ("Café · ₱₱", full label as the tooltip) and the rest as chips under their group headings (`PlaceTags`). The city page (`PlaceList`) filters with `?category=` (a category, `verified` or `gems`) and `?tag=` together; tag chips are Good for + Vibe, plus the category's own groups once a category is picked, only tags used by a place in view, at most 10 (most used). Old `?category=tag-<slug>` links still work.
+
+### Settings → Tags
+
+`/admin/settings/tags` (`category.manage`): `createTagGroup` / `updateTagGroup` (label, pick-one, categories; making a group pick-one is refused while a place has two of its tags), `createTag` (slug from the label, appended to the group), `renameTag` (label only), `moveTag` (swap with the neighbour in its own group, renumbering 0..n), `setTagActive`. Each: zod, a transaction with an audit entry (`tag_group.create|update`, `tag.create|rename|move|activate|deactivate`), then `revalidatePath` of the page and `revalidatePublicData` for every destination.
 
 ## Status changes
 

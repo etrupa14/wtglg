@@ -110,7 +110,7 @@ resource "aws_cloudfront_distribution" "photos" {
   }
 }
 
-# CloudFront may read only public/*; originals/ stays private (the app reaches it with the instance role).
+# CloudFront may read only public/*; originals/ stays private (the app reaches it with the server IAM user).
 data "aws_iam_policy_document" "photos_bucket" {
   statement {
     sid       = "CloudFrontReadPublicPrefix"

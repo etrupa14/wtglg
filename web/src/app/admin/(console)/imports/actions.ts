@@ -11,6 +11,7 @@ import { can } from "@/lib/permissions";
 import { findMatches } from "@/lib/places";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { FETCH_MESSAGES, LINK_MESSAGES, fetchPage, parsePageLink, type FacebookPageDetails } from "@/lib/imports/facebook";
+import { FACEBOOK_FETCH_OFF, facebookFetchEnabled } from "@/lib/feature-flags";
 import { ImportDuplicateUrlError, ImportError, ImportForbiddenError, ImportValidationError, createImport, findImportByUrl, normalizePostUrl, type ImportPlatform } from "@/lib/imports";
 import { failed, type ActionState } from "../../_lib/form";
 import { duplicateQuerySchema, type DuplicateQuery } from "../places/schemas";
@@ -76,6 +77,7 @@ export type FacebookFetch = { ok: true; page: FacebookPageDetails } | { ok: fals
  */
 export async function fetchFacebookDetails(link: string): Promise<FacebookFetch> {
   const staff = await requireCanAnywhere("import.create");
+  if (!facebookFetchEnabled()) return { ok: false, message: FACEBOOK_FETCH_OFF };
   const parsed = parsePageLink(typeof link === "string" ? link : "");
   if (!parsed.ok) return { ok: false, message: LINK_MESSAGES[parsed.reason] };
   if (!fetchLimiter.allow(staff.id)) return { ok: false, message: FETCH_MESSAGES.rate_limited };

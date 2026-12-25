@@ -40,7 +40,7 @@ The feature is off until these are done; the import form works without it.
 2. Complete **business verification** for the business that owns the app (needed for advanced access).
 3. Add the **Page Public Metadata Access** feature and submit it for **App Review** (explain: staff look up a business Page's public name, address, phone, website and hours to prefill a listing, one Page at a time, reviewed by a person). Until it is approved Graph answers with a permission error and the form says so.
 4. Do **not** request Page Public Content Access (posts and photos): not needed, rarely granted.
-5. Put the App ID and App Secret in the server environment only: `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`; optionally `FACEBOOK_GRAPH_VERSION` (default `v23.0`). Placeholders are in `web/.env.example` and `deploy/.env.example`. Never commit real values; rotate the secret if it leaks.
+5. Put the App ID and App Secret in the server environment only: `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`; optionally `FACEBOOK_GRAPH_VERSION` (default `v23.0`). The buttons also need `FACEBOOK_FETCH_ENABLED=true` (default off since 2026-12-26: places are added by hand for now). Placeholders are in `web/.env.example` and `deploy/.env.example`. Never commit real values; rotate the secret if it leaks.
 6. Add the privacy policy and data deletion URLs Meta asks for before going live.
 
 ## Edge cases

@@ -56,3 +56,20 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
     .toBuffer();
   return { width, height, variants, placeholder: `data:image/webp;base64,${tiny.toString("base64")}` };
 }
+
+const MIME: Record<string, string> = { jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
+
+/**
+ * The private original, re-saved without metadata (EXIF incl. GPS, XMP, IPTC, ICC) and with its
+ * EXIF rotation applied, so a stored original can't reveal where or with what it was taken.
+ * Same format as the input; JPEG/WebP at high quality, PNG lossless.
+ */
+export async function cleanOriginal(input: Buffer): Promise<{ buffer: Buffer; contentType: string }> {
+  const options = { limitInputPixels: MAX_PIXELS, failOn: "error" } as const;
+  const { format } = await sharp(input, options).metadata();
+  if (!format || !ALLOWED_FORMATS.includes(format)) throw new Error(`Unsupported image format: ${format ?? "unknown"}`);
+  const base = sharp(input, options).rotate();
+  const out =
+    format === "png" ? base.png() : format === "webp" ? base.webp({ quality: 92 }) : base.jpeg({ quality: 92, mozjpeg: true });
+  return { buffer: await out.toBuffer(), contentType: MIME[format] };
+}

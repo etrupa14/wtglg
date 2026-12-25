@@ -7,7 +7,7 @@ Env var names come from `web/.env.example` (values there are local placeholders;
 | Env var | `S3_ENDPOINT` | Custom S3 endpoint; set only for S3Mock locally | unset in production (AWS default) |
 | Env var | `S3_REGION` | Bucket region | default `ap-northeast-1` |
 | Env var | `S3_BUCKET` | Photos bucket (required; throws if missing) | Terraform output `photos_bucket` |
-| Env var | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | Static credentials, used only when both are set (local) | production uses the instance role |
+| Env var | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | Static credentials, used only when both are set (local and production) | production sets them to the key of the `wtglg-server` IAM user (Lightsail has no instance role) |
 | Env var | `S3_FORCE_PATH_STYLE` | Path-style addressing (S3Mock) | `"true"` locally |
 | Env var | `PHOTO_PUBLIC_BASE_URL` | Base URL prepended to stored keys for display | local: S3Mock bucket URL; prod: Terraform output `photo_public_base_url` (CloudFront) |
 | Env var | `JOBS_DISABLED` | `1` turns off pg-boss workers and enqueueing | default on |

@@ -3,5 +3,5 @@ import { requireStaff } from "@/lib/auth/session";
 
 export default async function AdminHome() {
   await requireStaff();
-  redirect("/admin/queue");
+  redirect("/admin/places");
 }

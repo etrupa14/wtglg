@@ -13,3 +13,6 @@ node_modules/
 .mcp.json
 infra/*.tfvars
 !infra/terraform.tfvars.example
+
+# Saved places (npm run db:places:save): local backup, not committed
+web/data/

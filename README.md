@@ -79,8 +79,8 @@ web/                  The app: Next.js 16 (App Router), React 19, TypeScript, Ta
   scripts/            reference seed, sample seed (tests/CI), e2e database setup, token build, sample photo fetcher
   e2e/                Playwright tests
 deploy/               Production: compose.prod.yaml, Caddyfile, deploy/backup/bootstrap scripts, runbook
-infra/                Terraform for AWS (EC2, S3 + CloudFront, SES, IAM/OIDC, Budgets)
-.github/workflows/    ci.yml (checks), deploy.yml (build arm64 images, deploy over SSM)
+infra/                Terraform for AWS (Lightsail, S3 + CloudFront, SES, IAM, Budgets)
+.github/workflows/    ci.yml (checks), deploy.yml (build amd64 images, promote after approval; the server pulls)
 docs/                 Documentation (start at docs/README.md)
 ```
 
