@@ -2,7 +2,7 @@
 
 | Role | Access | What they see | Restrictions |
 |---|---|---|---|
-| Guest | Read | Active destinations with ≥1 approved place: picker, quick picks, `/<slug>` | Inactive or empty destinations 404 |
+| Guest | Read | Active destinations: picker, quick picks, `/<slug>` | Inactive destinations 404 |
 | Moderator | None on destinations | — | `/admin/destinations` and `/admin/categories` return 404 (`requireCan` → `notFound()`) |
 | Admin | `destination.manage`, `category.manage` | All destinations including hidden, with slug, kind, province, group, status, order | Must be `active` staff |
 

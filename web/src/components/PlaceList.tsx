@@ -48,7 +48,7 @@ export function PlaceList({
           {shown.map((p) => children[p.id])}
         </ul>
       ) : (
-        <p className="results-sub" style={{ padding: "var(--space-8) 0" }}>Nothing approved in this category yet.</p>
+        <p className="results-sub" style={{ padding: "var(--space-8) 0" }}>{places.length ? "Nothing approved in this category yet." : "No places here yet. Check back soon."}</p>
       )}
     </>
   );

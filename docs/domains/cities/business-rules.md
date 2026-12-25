@@ -2,7 +2,7 @@
 
 | # | Rule | Enforced in | Why / source |
 |---|---|---|---|
-| BR-1 | A destination is public only if `is_active = true` **and** it has at least one approved place. Otherwise it is missing from the picker and `/<slug>` 404s. | `listDestinations`, `getDestination` in `web/src/lib/data/index.ts` | Plan §2: "a destination shows only once it has approved places". Tested in `web/src/lib/data/index.test.ts`. |
+| BR-1 | A destination is public if `is_active = true`, even with no approved places yet (it shows an empty state). Inactive: missing from the picker and `/<slug>` 404s. Changed from the original plan so a fresh install without sample data can still be browsed. | `listDestinations`, `getDestination` in `web/src/lib/data/index.ts` | Plan §2: "a destination shows only once it has approved places". Tested in `web/src/lib/data/index.test.ts`. |
 | BR-2 | New destinations default to inactive. | schema default `is_active = false` | Admin opts in. |
 | BR-3 | Slug: 1–60 chars, lowercase letters/digits and single hyphens (`el-nido`, `metro-manila-2`), unique across all destinations. | `slugSchema`, unique column, `isUniqueViolation` mapping | It is the first URL segment. |
 | BR-4 | Name and province required (≤120); kind ∈ city/municipality/island/area; island group ∈ Luzon/Visayas/Mindanao; lat −90..90, lng −180..180; tagline ≤160; sort order whole number −100000..100000. Checkbox absent = inactive. | `destinationSchema` | Tests: `schemas.test.ts`. |
@@ -21,8 +21,8 @@
 - **Reserved slugs** are enforced by the form schema only (BR-11); a destination written by SQL or the seed is not checked. A new top-level route must be added to the list.
 - **Deactivating a destination** hides it and all its places at once (the action expires its public tag).
 - **Renaming a category** in admin updates place labels that come from the database (`placeCategoryName` on cards, the place line and "Nearby") and the filter chips; the shared-plan page still uses the static list in `web/src/lib/categories.ts` (`categoryName`). A category with a slug outside the 10 launch slugs gets the map-pin fallback icon (`CategoryIcon`).
-- **Re-running the seed** resets `is_active`, `sort_order` and other fields of the 12 sample destinations to the sample values, undoing admin edits to them.
-- The plan's launch list also names Quezon City, Pasig, Davao City and Iloilo City; they are not in the sample seed. Admin adds them.
+- **Re-running the seed** only inserts missing destinations; it never changes existing rows.
+- The plan's launch list also names Quezon City, Pasig, Davao City and Iloilo City; they are not in the reference seed. Admin adds them.
 - `center` is stored and returned but no visitor screen uses it yet (no map view).
 
 ## Open questions

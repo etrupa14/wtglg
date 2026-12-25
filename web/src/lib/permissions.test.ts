@@ -11,7 +11,7 @@ const staff = (over: Partial<StaffActor> = {}): StaffActor => ({
 const admin = (over: Partial<StaffActor> = {}) => staff({ role: "admin", ...over });
 
 const ADMIN_ONLY: Action[] = ["staff.manage", "destination.manage", "category.manage"];
-const SHARED: Action[] = ["place.edit", "place.approve", "photo.approve", "submission.review"];
+const SHARED: Action[] = ["place.edit", "place.approve", "photo.approve", "submission.review", "import.create"];
 
 describe("can()", () => {
   it("denies when signed out", () => {

@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
-import { categories, destinations, photos, placeIdentifiers, places, submissions } from "@/db/schema";
+import { categories, destinations, photos, placeIdentifiers, places, sourceImports, submissions } from "@/db/schema";
 import { db } from "@/db";
 import { writeAudit } from "../audit";
 import { extractIdentifiers } from "../identity";
@@ -51,6 +51,8 @@ export type QueueItem = {
   destinationName: string | null;
   destinationSlug: string | null;
   place: { id: string; name: string; slug: string; status: string } | null;
+  /** Imports only: the public post staff read. Staff-only; never render it outside /admin. */
+  source: { platform: (typeof sourceImports.$inferSelect)["platform"]; url: string } | null;
 };
 
 export type QueueFilters = {
@@ -58,6 +60,7 @@ export type QueueFilters = {
   /** Default "pending". */
   status?: SubmissionRow["status"];
   destinationId?: string;
+  origin?: SubmissionRow["origin"];
   limit?: number;
   offset?: number;
 };
@@ -79,6 +82,8 @@ const itemColumns = {
   placeName: places.name,
   placeSlug: places.slug,
   placeStatus: places.status,
+  sourcePlatform: sourceImports.platform,
+  sourceUrl: sourceImports.url,
 };
 
 function baseQuery() {
@@ -86,7 +91,8 @@ function baseQuery() {
     .select(itemColumns)
     .from(submissions)
     .leftJoin(places, eq(places.id, submissions.placeId))
-    .leftJoin(destinations, eq(destinations.id, destinationExpr));
+    .leftJoin(destinations, eq(destinations.id, destinationExpr))
+    .leftJoin(sourceImports, eq(sourceImports.id, submissions.sourceImportId));
 }
 
 type ItemRow = Awaited<ReturnType<typeof baseQuery>>[number];
@@ -97,6 +103,7 @@ function toItem(r: ItemRow): QueueItem {
     decisionNote: r.decisionNote, payload: r.payload, matchCandidates: r.matchCandidates,
     destinationId: r.destinationId, destinationName: r.destinationName, destinationSlug: r.destinationSlug,
     place: r.placeId ? { id: r.placeId, name: r.placeName!, slug: r.placeSlug!, status: r.placeStatus! } : null,
+    source: r.sourcePlatform && r.sourceUrl ? { platform: r.sourcePlatform, url: r.sourceUrl } : null,
   };
 }
 
@@ -108,6 +115,7 @@ export async function listQueue(staff: StaffActor, filters: QueueFilters = {}): 
     filters.kind ? eq(submissions.kind, filters.kind) : inArray(submissions.kind, [...QUEUE_KINDS]),
     eq(submissions.status, status),
     filters.destinationId ? eq(destinationExpr, filters.destinationId) : undefined,
+    filters.origin ? eq(submissions.origin, filters.origin) : undefined,
     scopeOf(staff, destinationExpr),
   );
   const limit = Math.min(Math.max(filters.limit ?? 50, 1), 100);

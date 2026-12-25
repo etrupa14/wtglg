@@ -1,40 +1,54 @@
 # Source ingestion — data flow
 
-**Planned (M7), not built.** Done when: a pasted link to a public FB/IG/Threads post plus typed place facts becomes a pending submission with duplicate suggestions in `/admin/queue`.
-
 ## 1. Paste-a-link import
 
 ```mermaid
 sequenceDiagram
   actor S as Staff
-  participant UI as /admin/imports (planned)
-  participant SVC as Import service (planned)
-  participant EX as extractIdentifiers (existing)
-  participant FM as findMatches (existing)
+  participant UI as ImportForm
+  participant A as Server actions
+  participant SVC as createImport
+  participant FM as findMatches
   participant DB as Postgres
 
-  S->>UI: link to a public post
-  S->>UI: type place facts: name, destination, category, pin, place's own page / website / phone
-  UI->>SVC: requireCan(...) then import
-  SVC->>SVC: platform from URL host (facebook / instagram / threads / other)
-  SVC->>EX: place facts only (not the post URL's author)
-  EX-->>SVC: identifiers (facebook_url, instagram_handle, threads_handle, website_domain, phone)
-  SVC->>FM: name, lat/lng, identifiers, destinationId
-  FM-->>SVC: candidates with reasons
-  SVC->>DB: TX insert source_imports(platform, url, created_by_id) — no raw text/media
-  SVC->>DB: insert submissions(kind new_place, origin import, payload, staff_id, source_import_id, match_candidates) + audit
-  SVC-->>UI: submission waiting in the queue
+  S->>UI: link to a public post (platform badge shown while typing)
+  UI->>A: checkPostUrl (debounced)
+  A->>DB: earlier import of the same cleaned URL?
+  A-->>UI: earlier import + its places, if any
+  S->>UI: one block per place: name, destination, category, pin, area, description, business links
+  UI->>A: checkImportDuplicates per block (debounced)
+  A->>FM: name, pin, address, identifiers
+  FM-->>UI: likely duplicates
+  S->>UI: Send to the review queue
+  UI->>A: createImportAction
+  A->>SVC: createImport(staff, input)
+  SVC->>SVC: validate all places, can(import.create) per destination
+  SVC->>FM: matchCandidates per place
+  SVC->>DB: TX lock URL, source_imports (platform, url; raw_text/raw_media empty)
+  SVC->>DB: submissions (new_place, origin import, staff_id, source_import_id) + audit
+  A-->>UI: redirect to /admin/imports
 ```
 
-Notes:
-- Nothing is fetched from the platform; all content is what the staff member pastes or types.
-- No personal data: the poster's and commenters' names, handles, photos and text are not stored (RA 10173). A post URL often identifies the **author**, not the place (a Threads post URL yields the author's handle), so identifiers come from the place facts only.
-- The source link stays in `source_imports` for staff review and is never shown publicly.
+- Same cleaned URL imported before: refused with a link to the earlier import; "Import anyway" adds more places to that same `source_imports` row.
+- Any validation, permission or destination problem rejects the whole import before anything is written.
+- Nothing is fetched from the post link.
 
-## 2. Review
+## 2. Facebook Page prefill (optional)
 
-The submission is reviewed in `/admin/queue` like a community suggestion: approve as a new place (with overrides), merge into a duplicate, or reject with a note. See [moderation data flow §5](../moderation/data-flow.md#5-community-submission-queue).
+"Fetch details from Facebook" sits in each place block (uses its *Business Facebook page* box) and next to the link field (uses the link when it is a Facebook Page, fills Place 1).
 
-## 3. Photos
+1. `requireCanAnywhere("import.create")`, then a per-staff limit (30 per hour, process-local like the other limiters).
+2. `parsePageLink`: `facebook.com/<name>`, `/profile.php?id=<n>`, `/pages/<name>/<id>`, `m.` / `www.` / `fb.com` variants, tracking stripped. Groups, posts, photos, reels, shares and `/people/...` profiles are refused with a message; the manual paste still takes post links.
+3. One `GET https://graph.facebook.com/<version>/<id-or-username>?fields=name,about,category,category_list,location,single_line_address,phone,website,hours,link&appsecret_proof=...` with `Authorization: Bearer <app id>|<app secret>`, 5 s timeout, no redirects. The host is fixed and the path segment is a validated id or username, so no user-controlled URL is requested.
+4. `mapPage`: name, description (`about`, <= 500), address, pin (only inside the Philippines), phone, website (first non-social one), hours as text ("Mon-Fri 08:00-17:00"), the page URL as the Facebook identifier, and Facebook's category as a hint only.
+5. The form fills **empty fields only**, tints and lists the fields "From Facebook", and the duplicate check runs on the fetched name and pin. Staff edit and submit as usual.
 
-Photos from a post are **not** imported. A photo may be added later through the normal photo flow only with the owner's permission (rights tick, `credit`, `source_url`); it stays `pending` until approved.
+Degraded paths (the form stays usable, staff type the facts): not configured ("Facebook fetch isn't set up yet"), permission missing (Page Public Metadata Access not approved), not found, rate limited, timeout / network error ("Facebook didn't return this page" / "didn't answer").
+
+## 3. Review
+
+The submission is reviewed in `/admin/queue` like any other: it shows "Imported from Facebook post" and, on the item page, the staff-only source link. Approve as a new place (with overrides; phone, website and hours are prefilled), merge into a duplicate, or reject with a note. See [moderation data flow](../moderation/data-flow.md#5-community-submission-queue).
+
+## 4. Photos
+
+Photos from posts or Pages are **not** imported (BR-5, BR-9). A photo may be added later through the normal photo flow with the owner's permission; it stays `pending` until approved.

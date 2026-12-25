@@ -1,6 +1,6 @@
 # Cities (destinations)
 
-> The places a traveller says they are going to: "Siargao", "El Nido", "Cebu City", "Taguig (BGC)". They are **destinations**, not only legal cities: a destination can be a city, municipality, island or area. Each one groups places, gives the first segment of every public URL (`/siargao/...`), and appears in the "Where to?" picker. The admin creates and activates them; a destination is public only when it is **active and has at least one approved place**. Philippines first (`country = PH`), with the schema ready for other countries. Code and tables say `destinations`; the plan and older docs say "cities".
+> The places a traveller says they are going to: "Siargao", "El Nido", "Cebu City", "Taguig (BGC)". They are **destinations**, not only legal cities: a destination can be a city, municipality, island or area. Each one groups places, gives the first segment of every public URL (`/siargao/...`), and appears in the "Where to?" picker. The admin creates and activates them; a destination is public when it is **active** (it may have no approved places yet). Philippines first (`country = PH`), with the schema ready for other countries. Code and tables say `destinations`; the plan and older docs say "cities".
 
 ## Status
 
@@ -9,7 +9,7 @@
 | M1 | `destinations` table with kind, province, island group, country, center point, tagline, active flag, sort order | ✅ Live |
 | M1 | Admin screen `/admin/destinations`: list, create, edit (admin only), audited | ✅ Live (schema unit tests; no e2e) |
 | M1 | Categories admin `/admin/categories` (configured alongside destinations) | ✅ Live |
-| M1 | PH seed: 12 sample destinations (7 active) via `npm run db:seed` | ✅ Live (dev/preview data) |
+| M1 | PH reference seed: 12 destinations (7 active by default) via `npm run db:seed` (insert-only, production-safe) | ✅ Live |
 | _(gap)_ | Changing a destination slug keeps old URLs working | ❌ Not implemented (old links break) |
 | _(no ticket)_ | Destination/category admin edits refresh public pages immediately (`revalidatePublicData`) | ✅ Live |
 | _(no ticket)_ | Reserved destination slugs (names of top-level routes and common static files) | ✅ Live (schema tests) |

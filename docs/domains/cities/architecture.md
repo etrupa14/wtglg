@@ -11,7 +11,7 @@ flowchart LR
   Schemas["admin/_lib/schemas.ts\ndestinationSchema, categorySchema, slugSchema"]
   Perm["lib/permissions.ts can()\nlib/auth/session.ts requireCan()"]
   Audit["lib/audit.ts"]
-  Seed["scripts/seed.ts + lib/data/sample.ts"]
+  Seed["scripts/seed.ts + scripts/reference-data.ts"]
   Data["lib/data\nlistDestinations, getDestination,\nlistDestinationParams"]
   DB[("destinations\nstaff_scopes\ncategories")]
   Public["/  ·  /[city]  ·  /near"]
@@ -36,9 +36,9 @@ flowchart LR
 | Server actions | `web/src/app/admin/(console)/destinations/actions.ts` | `createDestination`, `updateDestination`: `requireCan("destination.manage")`, zod parse, insert/update + audit in one transaction, unique-slug error mapped to a field message, `revalidatePath("/admin/destinations")` and `revalidatePublicData` (old and new slug) |
 | Form schema | `web/src/app/admin/_lib/schemas.ts` → `destinationSchema`, `slugSchema`, `RESERVED_DESTINATION_SLUGS` | Validation (see business rules). Tested in `schemas.test.ts`. |
 | Categories | `web/src/app/admin/(console)/categories/{page,actions,CategoryForm}.tsx`, `categorySchema` | Same pattern; slug, name, plural, lucide icon, sort order; actions expire every destination's public tag |
-| Public reads | `web/src/lib/data/index.ts` → `listDestinations`, `getDestination`, `listDestinationParams` | Active + ≥1 approved place, with `placeCount` |
+| Public reads | `web/src/lib/data/index.ts` → `listDestinations`, `getDestination`, `listDestinationParams` | Active (any `placeCount`, including 0) |
 | Visitor type | `web/src/lib/types.ts` → `Destination`, `IslandGroup` | |
-| Sample/seed | `web/src/lib/data/sample.ts` → `destinations`; `web/scripts/seed.ts` | Upsert by slug |
+| Reference seed | `web/scripts/reference-data.ts` → `destinations`; `web/scripts/seed.ts` | Insert missing by slug, never update |
 | Static categories | `web/src/lib/categories.ts` | The 10 launch categories, also the client-side name source |
 
 ## `destinations` table

@@ -19,7 +19,7 @@ sequenceDiagram
   W-->>V: options filtered in the browser
   V->>C: GET /siargao
   C->>D: getDestination("siargao")
-  alt null (inactive / no approved places / unknown)
+  alt null (inactive / unknown)
     C-->>V: 404 page
   end
   C->>D: listPlaces("siargao"), listCategories()

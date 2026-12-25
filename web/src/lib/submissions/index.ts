@@ -2,8 +2,8 @@ import "server-only";
 
 export * from "./errors";
 export { parseLocation, isShortMapsLink, inPhilippines, mapsPinUrl, type LatLng } from "./location";
-export { LIMITS, submitEdit, submitNewPlace, submitReport, type EditPayload, type NewPlacePayload, type ReportPayload, type SubmitContext } from "./service";
-export { EDITABLE_FIELDS, REPORT_REASONS, type ReportReason } from "./schemas";
+export { LIMITS, insertImportSubmission, submitEdit, submitNewPlace, submitReport, type EditPayload, type NewPlacePayload, type ReportPayload, type SubmitContext } from "./service";
+export { EDITABLE_FIELDS, REPORT_REASONS, links as linksSchema, location as locationSchema, type ReportReason } from "./schemas";
 export {
   QUEUE_KINDS,
   approveSubmission,

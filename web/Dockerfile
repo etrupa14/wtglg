@@ -13,13 +13,17 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
 
-# One-off migration runner: `docker compose run --rm migrate`
+# One-off runner for migrations and the reference seed (no sample data):
+#   docker compose run --rm migrate                                  (migrations, default)
+#   docker compose run --rm migrate npx tsx scripts/seed.ts          (reference data)
 FROM node:22-alpine AS migrate
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json drizzle.config.ts ./
 COPY drizzle ./drizzle
 COPY src/db ./src/db
+COPY src/lib/types.ts src/lib/categories.ts ./src/lib/
+COPY scripts/seed.ts scripts/connect.ts scripts/reference-data.ts ./scripts/
 CMD ["npx", "drizzle-kit", "migrate"]
 
 FROM node:22-alpine AS runner

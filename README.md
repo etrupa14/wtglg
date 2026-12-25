@@ -34,7 +34,7 @@ locally; CI has not run on GitHub yet and nothing is deployed.
 | M4 | Photos: presigned upload with rights confirmation, processing, approve / reject, cover | Done. Visitors "Add a photo" on a place page (rights tick, HEIC → JPEG and downscale in the browser, 10 per hour); staff review at `/admin/photos` and manage a place's photos at `/admin/places/<id>/photos`. The server still can't decode HEIC itself |
 | M5 | Guest sessions, server-side plans, share links | Done. Plans are edited offline-first in `localStorage` and synced in the background under the `wtg_guest` cookie (last write wins per plan); share links `/p/<token>`; old `/plans/shared?stops=` links still work. Gaps: old 8-character plan URLs from before the migration don't resolve; stops of merged places are often dropped |
 | M6 | Community submissions + review queue | Done. `/suggest` (new place), `/suggest/edit` (edit or report, linked from every place page); limits 5 per guest and 20 per IP per day, honeypot; `/admin/queue` with tabs, duplicate candidates and merge, approve with overrides. Gaps: approve plus place change is not fully atomic; no "my suggestions" page |
-| M7 | Paste-a-link imports | Not built. Planned as paste-a-link only (no scraping), place facts only, into the review queue |
+| M7 | Paste-a-link imports | Done. `/admin/imports`: paste a post link (Facebook, Instagram, Threads, other), add one or more places with facts only, live duplicate check, into the review queue with an "Imported from ... post" badge and origin filter; `import.create` permission. Optional Facebook Page prefill via Meta's Graph API (off until `FACEBOOK_APP_ID` / `FACEBOOK_APP_SECRET` are set and Meta approves Page Public Metadata Access). No scraping; photos are never imported |
 
 ## Quick start
 
@@ -46,7 +46,7 @@ cd web
 cp .env.example .env             # local defaults; no real secrets needed
 npm ci
 npm run db:migrate
-npm run db:seed                  # sample destinations, categories, places, photos
+npm run db:seed                  # reference data: destinations and categories (no sample places)
 npm run dev                      # http://localhost:3000
 ```
 
@@ -76,7 +76,7 @@ web/                  The app: Next.js 16 (App Router), React 19, TypeScript, Ta
   src/db/             Drizzle schema and lazy database connection
   drizzle/            SQL migrations
   design/tokens.json  Design tokens (source for src/styles/tokens.css)
-  scripts/            seed, token build, sample photo fetcher
+  scripts/            reference seed, sample seed (tests/CI), e2e database setup, token build, sample photo fetcher
   e2e/                Playwright tests
 deploy/               Production: compose.prod.yaml, Caddyfile, deploy/backup/bootstrap scripts, runbook
 infra/                Terraform for AWS (EC2, S3 + CloudFront, SES, IAM/OIDC, Budgets)

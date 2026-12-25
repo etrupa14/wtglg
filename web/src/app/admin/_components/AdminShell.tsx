@@ -11,6 +11,7 @@ export async function AdminShell({ children }: { children: ReactNode }) {
   const links = [
     { href: "/admin/queue", label: "Queue", show: canAnywhere(staff, "submission.review") },
     { href: "/admin/photos", label: "Photos", show: canAnywhere(staff, "photo.approve") },
+    { href: "/admin/imports", label: "Imports", show: canAnywhere(staff, "import.create") },
     { href: "/admin/places", label: "Places", show: canAnywhere(staff, "place.edit") },
     { href: "/admin/destinations", label: "Destinations", show: can(staff, "destination.manage") },
     { href: "/admin/categories", label: "Categories", show: can(staff, "category.manage") },

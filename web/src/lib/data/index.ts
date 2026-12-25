@@ -196,7 +196,7 @@ const toDestination = (d: DestinationRow): DestinationSummary => ({
 // unqualified and the count came back 0.
 const placeCount = sql<number>`(select count(*)::int from places p where p.destination_id = destinations.id and p.status = 'approved')`;
 
-/** Active destinations that have at least one approved place. */
+/** Active destinations, with their approved-place count (which may be 0: a new destination is browsable while it is still empty). */
 export async function listDestinations(): Promise<DestinationSummary[]> {
   "use cache";
   cacheLife("minutes");
@@ -206,7 +206,7 @@ export async function listDestinations(): Promise<DestinationSummary[]> {
       db
         .select({ ...destinationColumns, placeCount })
         .from(destinations)
-        .where(and(eq(destinations.isActive, true), sql`${placeCount} > 0`))
+        .where(eq(destinations.isActive, true))
         .orderBy(asc(destinations.sortOrder), asc(destinations.name)),
     [],
   );
@@ -222,7 +222,7 @@ export async function getDestination(slug: string): Promise<DestinationSummary |
       db
         .select({ ...destinationColumns, placeCount })
         .from(destinations)
-        .where(and(eq(destinations.slug, slug), eq(destinations.isActive, true), sql`${placeCount} > 0`))
+        .where(and(eq(destinations.slug, slug), eq(destinations.isActive, true)))
         .limit(1),
     [],
   );

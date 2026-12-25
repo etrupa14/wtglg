@@ -86,11 +86,13 @@ Work through these in order. Steps marked **(planned)** depend on decisions not 
    - Actions → Deploy → Run workflow (or push to `main`) and approve. The first run also issues the TLS certificate, so
      DNS must already resolve to the instance; the health check may take a minute or two.
    - Sign in at `https://wtggrlg.com/admin` with `ADMIN_EMAIL` to create the first admin.
-9. **Production reference data (pending)**
-   - `npm run db:seed` loads **sample** data and runs only locally and in CI, never in production.
-   - A production loader for the real destination list and categories is **not written yet**. Until then the admin
-     creates destinations and categories by hand in `/admin/destinations` and `/admin/categories`. A destination appears
-     publicly only when it is active and has at least one approved place.
+9. **Production reference data**
+   - After the first migration, load the 12 Philippine destinations and 10 categories from the `migrate` image:
+     `docker compose --env-file .env -f compose.prod.yaml --profile tools run --rm migrate npx tsx scripts/seed.ts`
+     (see `deploy/README.md`). It only inserts missing rows, so it is safe to re-run and never overwrites admin edits.
+   - Never run the sample seed (`db:seed:sample`, places and photos) in production; it refuses `NODE_ENV=production`
+     and is not in the migrate image. Further destinations and categories are added in `/admin/destinations` and
+     `/admin/categories`. A destination appears publicly when it is active (it may have no places yet).
 10. **After going live**
     - Test a backup restore on a scratch database once (steps in `deploy/README.md`).
     - Consider EBS snapshots (Data Lifecycle Manager) as a second backup layer.

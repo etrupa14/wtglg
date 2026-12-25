@@ -42,6 +42,9 @@ jobs:
         ports: ["1025:1025"]
     env:
       DATABASE_URL: postgres://wtglg:wtglg@localhost:5432/wtglg
+      # e2e uses this same disposable CI database (locally it uses a separate wtglg_e2e). The e2e setup
+      # migrates and seeds it again, which is idempotent.
+      E2E_DATABASE_URL: postgres://wtglg:wtglg@localhost:5432/wtglg
       # Dummy, CI-only, non-secret values so the app boots as it does locally.
       APP_URL: http://localhost:3000
       BETTER_AUTH_URL: http://localhost:3000
@@ -72,8 +75,11 @@ jobs:
       - name: Apply migrations
         run: npm run db:migrate
       - run: npm test
-      - name: Seed sample data
+      # Reference data, then the sample places (this DB is disposable; never run the sample seed in production).
+      - name: Seed reference data
         run: npm run db:seed
+      - name: Seed sample data
+        run: npm run db:seed:sample
       - run: npm run build
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium

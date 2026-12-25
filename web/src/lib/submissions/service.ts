@@ -42,6 +42,10 @@ export type NewPlacePayload = {
   description: string;
   why: string;
   links: string[];
+  /** Imports only: the business's own phone, website and opening hours, typed by staff (also present in `links`). */
+  phone?: string;
+  website?: string;
+  hours?: string;
 };
 export type EditPayload = { changes: Record<string, string | number>; note: string };
 export type ReportPayload = { reason: ReportReason; note: string };
@@ -80,6 +84,27 @@ async function insertSubmission(
     await writeAudit(tx, { actor: { type: "guest", id: guestId }, action: "submission.create", entityType: "submission", entityId: row.id, after: { kind, placeId } });
     return row;
   });
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Internal: a staff-made import row for the review queue (origin "import"). Runs in the caller's
+ * transaction; validation, permission checks and match lookup are the caller's (see lib/imports).
+ */
+export async function insertImportSubmission(
+  tx: Tx,
+  staffId: string,
+  sourceImportId: string,
+  payload: NewPlacePayload,
+  matchCandidates: MatchCandidate[],
+): Promise<{ id: string }> {
+  const [row] = await tx
+    .insert(submissions)
+    .values({ kind: "new_place", origin: "import", payload, staffId, sourceImportId, matchCandidates })
+    .returning({ id: submissions.id });
+  await writeAudit(tx, { actor: { type: "staff", id: staffId }, action: "submission.create", entityType: "submission", entityId: row.id, after: { kind: "new_place", origin: "import", sourceImportId } });
+  return row;
 }
 
 /** An approved (public) place; the only kind visitors can edit or report. */

@@ -17,7 +17,7 @@ cd web
 cp .env.example .env             # local defaults that match compose.yaml
 npm ci
 npm run db:migrate               # create extensions and tables
-npm run db:seed                  # sample data (idempotent, safe to re-run)
+npm run db:seed                  # reference data: 12 destinations, 10 categories (idempotent, insert-only)
 npm run dev                      # http://localhost:3000
 ```
 
@@ -73,36 +73,46 @@ The schema is one file, `web/src/db/schema.ts` (Drizzle). Migrations are SQL fil
 npm run db:generate      # write a new migration into drizzle/ — review the SQL
 npm run db:migrate       # apply pending migrations
 npm run db:studio        # browse the data in Drizzle Studio
-npm run db:seed          # (re)load sample data
+npm run db:seed          # reference data (destinations, categories); inserts what is missing, keeps admin edits
+npm run db:seed:sample   # sample places + photos, for tests/CI only (refuses NODE_ENV=production)
+npm run db:remove-sample # delete the sample places and what hangs off them (idempotent)
 ```
 
 - `drizzle/0000_extensions.sql` enables `postgis`, `pg_trgm` and `unaccent` (hand-written: Drizzle does not
   manage extensions). `0001` is the core schema; `0002` adds the one-cover-per-place partial unique index.
 - Migrations are forward-only. In production they run from the `migrate` Docker image on every deploy.
-- The seed (`scripts/seed.ts`) upserts sample destinations, categories, places and photos by slug. Re-running updates
-  content but leaves moderation state (status, published date) alone. Sample photos are hotlinked from Wikimedia Commons;
-  invented business names are deliberate.
-- `drizzle.config.ts`, `scripts/seed.ts` and the Vitest setup read `web/.env` themselves.
+- The seed (`scripts/seed.ts`, data in `scripts/reference-data.ts`) inserts the 12 destinations and 10 categories that are
+  missing, by slug, and never updates existing rows, so admin edits survive. It is production-safe; the production
+  `migrate` image can run it (see `deploy/README.md`). Your local database has no sample places.
+- The sample seed (`scripts/seed-sample.ts`) upserts the sample places and photos by slug (needs `db:seed` first) and
+  refuses to run with `NODE_ENV=production` unless `--allow-production` is passed. Sample photos are hotlinked from
+  Wikimedia Commons; invented business names are deliberate. `scripts/remove-sample-data.ts` removes them again.
+- `drizzle.config.ts`, the `scripts/*.ts` database scripts and the Vitest setup read `web/.env` themselves.
 
 ## Tests
 
 | Command | What it runs | Needs |
 |---|---|---|
 | `npm test` | Vitest, `src/**/*.test.ts` | `docker compose up -d` and `npm run db:migrate` (integration tests use the real local database and S3Mock) |
-| `npm run e2e` | Playwright, `e2e/*.spec.ts`, on a phone (Pixel 7) and a desktop profile | Seeded database, Google Chrome |
+| `npm run e2e` | Playwright, `e2e/*.spec.ts`, on a phone (Pixel 7) and a desktop profile | Google Chrome. Uses its own `wtglg_e2e` database, created and seeded automatically |
 | `npm run lint` | ESLint | — |
 | `npm run typecheck` | `next typegen` then `tsc --noEmit` | — |
 | `npm run build` | Production build | — (works without a database; see below) |
 
 - **Vitest runs test files one at a time** (`fileParallelism: false`) because they share one database. Integration
   tests create their own rows; they do not reset the database.
-- **Playwright** runs `npm run build && npm run start -p 3200`, so it tests the production build. Locally it reuses a
+- **Playwright** first prepares a separate database (`scripts/e2e-db.ts`: creates `wtglg_e2e` if missing, migrates,
+  runs `db:seed` and `db:seed:sample`), then runs `npm run build && npm run start -p 3200` against it, so it tests the
+  production build and your own `wtglg` database never gets sample data. The URL is `DATABASE_URL` with the database
+  name swapped; set `E2E_DATABASE_URL` to override (CI points it at its disposable database). Playwright refuses to run
+  if it would be the same database as `DATABASE_URL` outside CI. Note the build writes to `.next`, which a running
+  `npm run dev` also uses. Locally it reuses a
   server already on port 3200 and uses your installed Chrome (`channel: "chrome"`); in CI (`CI` set) it uses the Chromium
   that CI installs, retries once and writes an HTML report. Set `E2E_PORT` to use another port.
 - **Build without a database:** `next build` prerenders visitor pages. If the database is unreachable during the build
   (as in the Docker image build), reads fall back to empty results after a short timeout instead of failing the build.
 
-CI (`.github/workflows/ci.yml`) runs lint, typecheck, migrate, unit/integration tests, seed, build, e2e and a health
+CI (`.github/workflows/ci.yml`) runs lint, typecheck, migrate, unit/integration tests, reference and sample seed, build, e2e and a health
 check against the same three services (pinned image versions), then checks that the Docker image builds. Dependabot
 (`.github/dependabot.yml`) opens weekly update PRs for GitHub Actions, the `web/` npm packages (minor and patch grouped)
 and the `web/` Docker base images.
@@ -156,7 +166,7 @@ live in memory: restarting the dev server resets them.
 | `port is already allocated` on 5432, 9090, 1025 or 8025 | Another Postgres or service is using the port. Stop it (`lsof -i :5432`), or change the left side of the port mapping in `compose.yaml` and the matching URL in `.env` |
 | Port 3000 or 3200 in use | Stop the other server, run `npm run dev -- -p 3001`, or set `E2E_PORT` |
 | `relation "..." does not exist` | Run `npm run db:migrate` |
-| Empty home screen | Run `npm run db:seed`. Only active destinations with approved places are shown |
+| Empty home screen | Run `npm run db:seed`. Only active destinations are shown (they may have no places yet) |
 | S3Mock instead of MinIO? | MinIO no longer publishes the images this setup used, so S3Mock is the local S3 stand-in. It runs as `root` in `compose.yaml` because its default user cannot write to the named volume |
 | Photos upload but never get variants | Workers are off (`JOBS_DISABLED=1`) or the dev server is not running; check the server log for `[jobs]` |
 | HEIC (iPhone) photos rejected | Not supported: sharp's prebuilt binaries cannot decode HEIC. Allowed: JPEG, PNG, WebP up to 15 MB |

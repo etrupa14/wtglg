@@ -37,8 +37,8 @@ sequenceDiagram
   Pub-->>Pub: appears in picker, /<slug> renders, place pages render
 ```
 
-Both conditions are needed: an active destination with no approved places is invisible (404 at `/<slug>`); approved places in an inactive destination are invisible too.
+An active destination is public even with no approved places yet (its page shows an empty state); approved places in an inactive destination are invisible.
 
 ## 3. Seed
 
-`npm run db:seed` upserts the 12 sample destinations by slug and **overwrites** `name`, `kind`, `province`, `island_group`, `center`, `tagline`, `is_active` and `sort_order` with the sample values on every run. Sample: Siargao, El Nido, Cebu City, Baguio, Manila, Makati, Taguig (BGC) active; Coron, Boracay, Bohol, La Union, Dumaguete inactive (no sample places).
+`npm run db:seed` inserts the 12 reference destinations (`web/scripts/reference-data.ts`) that are missing, by slug (`on conflict do nothing`), so it is production-safe and never overwrites admin edits. Defaults on first insert: Siargao, El Nido, Cebu City, Baguio, Manila, Makati, Taguig (BGC) active; Coron, Boracay, Bohol, La Union, Dumaguete inactive. Sample places are a separate test/CI step (`npm run db:seed:sample`).

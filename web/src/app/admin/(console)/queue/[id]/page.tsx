@@ -16,7 +16,8 @@ import {
   type SubmissionDetail,
 } from "@/lib/submissions";
 import { ApproveEditForm, ApproveNewPlaceForm, ApproveReportForm, MergeForm, RejectForm, type EditRow } from "../_components/Decisions";
-import { FIELD_LABEL, KIND_SINGULAR, REPORT_REASON_LABEL, age, isWebUrl, str, titleOf } from "../_lib/format";
+import { PLATFORM_LABEL } from "@/lib/imports/client";
+import { FIELD_LABEL, KIND_SINGULAR, REPORT_REASON_LABEL, age, isWebUrl, sourceBadge, str, titleOf } from "../_lib/format";
 
 export const metadata: Metadata = { title: "Review" };
 
@@ -48,8 +49,23 @@ export default async function SubmissionPage({ params }: PageProps<"/admin/queue
         </div>
       </div>
       <p className="help">
-        {item.destinationName ?? "Unknown destination"} · from {item.origin === "community" ? "a visitor" : item.origin} · {age(item.createdAt)}
+        {item.destinationName ?? "Unknown destination"} · from {item.origin === "community" ? "a visitor" : item.origin === "import" ? "a staff import" : item.origin} · {age(item.createdAt)}
       </p>
+
+      {item.source && (
+        <section className="admin-card" aria-labelledby="source">
+          <h2 className="admin-h2" id="source">Source (staff only)</h2>
+          <div className="im-source">
+            <span className="badge badge-community">{sourceBadge(item)}</span>
+            {isWebUrl(item.source.url) ? (
+              <a className="admin-link im-source-url" href={item.source.url} target="_blank" rel="noopener noreferrer nofollow">
+                Open the {PLATFORM_LABEL[item.source.platform]} post <ExternalLink aria-hidden style={{ width: 12, height: 12 }} />
+              </a>
+            ) : null}
+          </div>
+          <p className="help">{new URL(item.source.url).hostname}. Kept so you can check the post. Never shown to visitors. Don&apos;t copy its text, names or photos.</p>
+        </section>
+      )}
 
       {!pending && (
         <section className="admin-card">
@@ -138,7 +154,10 @@ function NewPlaceSummary({ payload: p, categoryName }: { payload: NewPlacePayloa
         <Row label="Area">{p.area || "-"}</Row>
         <Row label="Address">{p.address || "-"}</Row>
         <Row label="Pin"><a className="admin-link" href={mapsPinUrl(p)} target="_blank" rel="noopener noreferrer">{p.lat}, {p.lng} <ExternalLink aria-hidden style={{ width: 12, height: 12 }} /></a></Row>
-        <Row label="What makes it good">{p.why}</Row>
+        {p.why && <Row label="What makes it good">{p.why}</Row>}
+        {p.hours && <Row label="Hours">{p.hours}</Row>}
+        {p.phone && <Row label="Phone">{p.phone}</Row>}
+        {p.website && <Row label="Website">{p.website}</Row>}
         {p.description && <Row label="Description">{p.description}</Row>}
         <Row label="Links">{p.links?.length ? <Links links={p.links} /> : "-"}</Row>
       </dl>
@@ -203,7 +222,7 @@ function NewPlaceApprove({ id, kind, payload: p, categories }: { id: string; kin
         id={id}
         kind={kind}
         categories={categories}
-        defaults={{ name: p.name, categoryId: p.categoryId, area: p.area, address: p.address, lat: p.lat, lng: p.lng, description: p.description || p.why, tip: "", phone: "", website: "", hours: "" }}
+        defaults={{ name: p.name, categoryId: p.categoryId, area: p.area, address: p.address, lat: p.lat, lng: p.lng, description: p.description || p.why, tip: "", phone: p.phone ?? "", website: p.website ?? "", hours: p.hours ?? "" }}
       />
     </>
   );

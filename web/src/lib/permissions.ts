@@ -25,7 +25,8 @@ export type Action =
   | "place.edit"
   | "place.approve"
   | "photo.approve"
-  | "submission.review";
+  | "submission.review"
+  | "import.create";
 
 type Rule = { roles: readonly StaffRole[]; scoped: boolean };
 
@@ -40,6 +41,7 @@ const RULES: Record<Action, Rule> = {
   "place.approve": { roles: STAFF, scoped: true },
   "photo.approve": { roles: STAFF, scoped: true },
   "submission.review": { roles: STAFF, scoped: true },
+  "import.create": { roles: STAFF, scoped: true },
 };
 
 /**

@@ -93,13 +93,13 @@ describe("visitor data access (database)", () => {
     expect(all.some((p) => ["pending-one", "merged-one", "hidden-one", "in-inactive", "only-pending"].includes(p.slug) && p.destinationSlug.endsWith(run))).toBe(false);
   });
 
-  it("lists only active destinations that have approved places", async () => {
+  it("lists only active destinations, including ones with no approved places yet", async () => {
     const list = await listDestinations();
-    expect(list.filter((d) => !(d.isActive && d.placeCount > 0)), JSON.stringify(list.map((d) => [d.slug, d.isActive, d.placeCount]))).toEqual([]);
+    expect(list.filter((d) => !d.isActive), JSON.stringify(list.map((d) => [d.slug, d.isActive, d.placeCount]))).toEqual([]);
     const mine = list.filter((d) => d.slug.endsWith(run));
-    expect(mine.map((d) => [d.slug, d.placeCount])).toEqual([[S.live, 2]]);
+    expect(mine.map((d) => [d.slug, d.placeCount]).sort()).toEqual([[S.empty, 0], [S.live, 2]].sort());
     expect(await getDestination(S.off)).toBeNull(); // inactive
-    expect(await getDestination(S.empty)).toBeNull(); // no approved places
+    expect(await getDestination(S.empty)).toMatchObject({ slug: S.empty, placeCount: 0 }); // active, only a pending place
     expect(await getDestination(S.live)).toMatchObject({ slug: S.live, center: { lat: 9.8, lng: 126 }, placeCount: 2 });
     expect(await listPlaces(S.off)).toEqual([]);
     expect(await getPlace(S.off, "in-inactive")).toBeNull();

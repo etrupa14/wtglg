@@ -69,7 +69,7 @@ flowchart TB
 
 | Function | Cache | Returns |
 |---|---|---|
-| `listDestinations()` | `cacheLife("minutes")`, tag `places` | Active destinations with ≥1 approved place, `placeCount` |
+| `listDestinations()` | `cacheLife("minutes")`, tag `places` | Active destinations (`placeCount` may be 0) |
 | `getDestination(slug)` | `minutes`, tag `destination:<slug>` | Same filter, one row or null |
 | `listCategories()` | `cacheLife("hours")`, tag `categories` | All categories by `sort_order`, name |
 | `listPlaces(slug?)` | `minutes`, tag `destination:<slug>` or `places` | Approved places in active destinations with approved photos |

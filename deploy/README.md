@@ -30,7 +30,16 @@ On the box (`/opt/wtglg`): `compose.prod.yaml`, `Caddyfile`, `deploy.sh`, `backu
    Generate `BETTER_AUTH_SECRET` with `openssl rand -base64 32`. Values for `S3_BUCKET` and `PHOTO_PUBLIC_BASE_URL` are Terraform outputs.
 7. **First deploy**: Actions > Deploy > Run workflow (or push to main), approve. First run issues the TLS certificate,
    so the health check may take a minute or two; DNS must already resolve to the box.
-8. Seed/first admin: sign in with `ADMIN_EMAIL`. City/category sample data seeding is a dev/CI step (`npm run db:seed`), not run in production.
+8. First admin and reference data: sign in with `ADMIN_EMAIL`. After the first migration (the first deploy runs it, or
+   `bash /opt/wtglg/deploy.sh ...`; manually `dc run --rm migrate`), load the reference data (12 destinations, 10
+   categories) once from the same image. It only inserts missing rows, so re-running is harmless and admin edits are kept:
+
+   ```bash
+   cd /opt/wtglg && set -a && . ./.release && set +a   # MIGRATE_IMAGE
+   docker compose --env-file .env -f compose.prod.yaml --profile tools run --rm migrate npx tsx scripts/seed.ts
+   ```
+
+   Sample places and photos (`npm run db:seed:sample`) are for tests/CI only and are not in this image.
 
 ## Deploy
 

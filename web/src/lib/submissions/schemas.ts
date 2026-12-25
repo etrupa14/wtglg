@@ -21,11 +21,11 @@ function resolveLocation(value: z.infer<typeof locationInput>, ctx: z.Refinement
   return { lat: Math.round(point.lat * 1e6) / 1e6, lng: Math.round(point.lng * 1e6) / 1e6 };
 }
 
-const location = locationInput.transform(resolveLocation);
+export const location = locationInput.transform(resolveLocation);
 
 const MAX_LINKS = 5;
 /** Links as one text box or a list; split on whitespace and commas, deduplicated, capped. */
-const links = z
+export const links = z
   .union([z.string(), z.array(z.string())])
   .optional()
   .transform((v) => (Array.isArray(v) ? v.join("\n") : (v ?? "")))

@@ -2,7 +2,7 @@
 
 | Symptom | Likely cause | Check / fix |
 |---|---|---|
-| Home shows no destinations | Empty DB, every destination inactive, or no approved places; or the build prerendered without DB and the cache hasn't refreshed | `npm run db:seed` locally; check `destinations.is_active` and approved places; wait for the `minutes` window or restart |
+| Home shows no destinations | Empty DB or every destination inactive; or the build prerendered without DB and the cache hasn't refreshed | `npm run db:seed` locally; check `destinations.is_active`; wait for the `minutes` window or restart |
 | Build log: `[data] database unavailable during build, prerendering without data: …` | Expected in the Docker image build (no `DATABASE_URL`) or with a DB that is down/slow (>8 s) | Harmless: pages fill in at runtime. If you expected data, check the DB reached from the build. |
 | Build error about empty `generateStaticParams` | A new dynamic route returns `[]` | Use the placeholder pattern (`PLACEHOLDER_PARAM`) and `notFound()` on it |
 | Runtime 500 on public pages | DB unreachable at runtime (the build fallback is intentionally off) | Check `DATABASE_URL` and the Postgres container; `/api/health` answers `{"ok":false}` with 503 when the database is down (details only in the server log) |
@@ -19,5 +19,5 @@ Tests:
 
 ```bash
 cd web && npx vitest run src/lib/data src/lib/maps.test.ts   # data tests need local Postgres
-cd web && npx playwright test e2e/visitor.spec.ts            # needs a seeded DB and the app running
+cd web && npx playwright test e2e/visitor.spec.ts            # uses its own `wtglg_e2e` database (`scripts/e2e-db.ts` seeds it)
 ```
