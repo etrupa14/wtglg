@@ -1,0 +1,1 @@
+ALTER TABLE "photos" ADD COLUMN "original_purged_at" timestamp with time zone;

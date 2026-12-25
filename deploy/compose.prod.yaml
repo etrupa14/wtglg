@@ -1,0 +1,97 @@
+# Production stack on one Lightsail instance (see docs/plans/mvp-build-plan.md, "Deployment").
+# Normally driven by deploy.sh (the poll.sh timer runs it). Manual use, from /opt/wtglg:
+#   docker compose --env-file .env --env-file .release -f compose.prod.yaml up -d
+# .env     = secrets/config (see .env.example); .release = WEB_IMAGE / MIGRATE_IMAGE written by deploy.sh.
+#
+# Sizing target: 2 GB Lightsail bundle (small_3_0). Limits below sum to ~1.4 GB; the rest is OS, Docker and a 2 GB swapfile.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  web:
+    image: ${WEB_IMAGE:?set WEB_IMAGE (deploy.sh writes it to .release)}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://wtglg:${POSTGRES_PASSWORD:?}@db:5432/wtglg
+      NODE_OPTIONS: --max-old-space-size=384
+    mem_limit: 640m
+    logging: *default-logging
+    depends_on:
+      db:
+        condition: service_healthy
+
+  migrate:
+    image: ${MIGRATE_IMAGE:?set MIGRATE_IMAGE (deploy.sh writes it to .release)}
+    profiles: ["tools"]
+    environment:
+      DATABASE_URL: postgres://wtglg:${POSTGRES_PASSWORD:?}@db:5432/wtglg
+    mem_limit: 512m
+    logging: *default-logging
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: imresamu/postgis:17-3.5@sha256:35fe7dceda62bfe7d2965b0ba78d915ff9f901b5e0466d633ecc58421b5b5210
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wtglg
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: wtglg
+    # Tuned for ~640 MB of RAM and a small dataset.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=192MB
+      - -c
+      - effective_cache_size=384MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=48MB
+      - -c
+      - max_connections=40
+      - -c
+      - wal_compression=on
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - max_wal_size=512MB
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    mem_limit: 640m
+    shm_size: 128m
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wtglg -d wtglg"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?set SITE_DOMAIN, e.g. wtglg.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 128m
+    logging: *default-logging
+    depends_on:
+      - web
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

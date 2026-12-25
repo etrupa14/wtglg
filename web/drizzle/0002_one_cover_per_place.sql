@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "photos_one_cover_per_place" ON "photos" USING btree ("place_id") WHERE "photos"."is_cover";

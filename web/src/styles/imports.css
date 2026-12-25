@@ -1,0 +1,28 @@
+/* Paste-a-link imports (staff): the import form, the imports list and the import badge in the queue. */
+
+.im-rules { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); border-radius: var(--radius-lg); border: 1px solid var(--warning); background: var(--warning-tint); }
+.im-rules h2 { margin: 0; display: flex; align-items: center; gap: var(--space-2); font: 700 16px/24px var(--font-sans); color: var(--ink); }
+.im-rules h2 svg { width: 18px; height: 18px; color: var(--warning); }
+.im-rules ul { margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font: 400 14px/20px var(--font-sans); color: var(--ink); }
+
+.im-platform { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; }
+.im-earlier { border: 1px solid var(--warning); background: var(--warning-tint); border-radius: var(--radius-lg); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.im-earlier h2 { margin: 0; font: 700 16px/24px var(--font-sans); }
+
+.im-block { position: relative; }
+.im-block-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.im-block-head .admin-h2 { margin: 0; }
+
+.im-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.im-item { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.im-item-top { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.im-host { margin: 0; font: 700 16px/24px var(--font-sans); overflow-wrap: anywhere; }
+.im-places { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.im-places li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); font: 400 14px/20px var(--font-sans); }
+
+.im-source { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.im-source-url { overflow-wrap: anywhere; }
+
+.im-fetch { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
+.im-fb-note { margin: 0; color: var(--blue); }
+.admin-main .input[data-from-facebook] { border-color: var(--blue); background: var(--blue-tint); }

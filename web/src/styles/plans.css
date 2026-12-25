@@ -1,0 +1,33 @@
+/* Trip plans (server sync, drag to reorder, notes, share). Violet = "yours". Imported by the plan pages. */
+
+.plan-summary { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0; font: 400 14px/20px var(--font-sans); color: var(--ink-muted); }
+.plan-summary strong { color: var(--ink); font-weight: 600; }
+
+.sync-note { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--violet-tint); color: var(--ink); font: 500 13px/18px var(--font-sans); }
+
+.share-panel { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--violet); border-radius: var(--radius-lg); background: var(--violet-tint); }
+.share-panel p { margin: 0; font: 400 14px/20px var(--font-sans); color: var(--ink); }
+.share-url { display: block; width: 100%; height: 48px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--ink); padding: 0 var(--space-4); font: 500 15px/20px var(--font-sans); }
+.share-url:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Drag handle: only where there is a mouse. Touch uses the up/down buttons, which stay everywhere. */
+.stop-handle { display: none; cursor: grab; }
+.stop-handle:active { cursor: grabbing; }
+@media (hover: hover) and (pointer: fine) {
+  .stop-handle { display: inline-grid; }
+}
+.stop-item[data-dragging="true"] { opacity: .45; }
+.stop-item[data-over="true"] { box-shadow: 0 -2px 0 0 var(--violet); }
+
+.stop-note { margin: 0 0 var(--space-2) 44px; display: flex; flex-direction: column; gap: var(--space-1); }
+.stop-note-text { margin: 0; font: 400 14px/20px var(--font-sans); color: var(--ink); font-style: italic; }
+.stop-note-input { width: 100%; min-height: 80px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--ink); padding: var(--space-3) var(--space-4); font: 400 16px/1.5 var(--font-sans); resize: vertical; }
+.stop-note-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.note-btn { align-self: flex-start; background: none; border: 0; padding: var(--space-1) 0; color: var(--violet); font: 600 13px/18px var(--font-sans); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.note-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm, 4px); }
+
+.plan-more { align-self: flex-start; }
+
+@media (max-width: 480px) {
+  .stop-note { margin-left: 0; }
+}

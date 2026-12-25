@@ -1,0 +1,154 @@
+import "server-only";
+import { and, asc, count, desc, eq, ilike, inArray, ne, type SQL } from "drizzle-orm";
+import { db } from "@/db";
+import { auditLog, categories, destinations, photos, placeIdentifiers, planItems, places, slugRedirects, user } from "@/db/schema";
+import type { Staff } from "@/lib/auth/session";
+import { can } from "@/lib/permissions";
+import { photoSrc } from "@/lib/photos/url";
+import { listTagGroups, placeTagSlugs } from "@/lib/places";
+import type { TagGroupOption } from "./PlaceFields";
+import type { z } from "zod";
+import type { listFilterSchema } from "./schemas";
+
+export const PAGE_SIZE = 25;
+
+/** Escapes `%`, `_` and `\` so user text is matched literally by LIKE. */
+export const escapeLike = (v: string) => v.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/** Destinations this staff member may edit places in (all for admins and unscoped moderators). */
+export async function editableDestinations(staff: Staff) {
+  const rows = await db.select({ id: destinations.id, name: destinations.name }).from(destinations).orderBy(asc(destinations.sortOrder), asc(destinations.name));
+  return rows.filter((d) => can(staff, "place.edit", { destinationId: d.id }));
+}
+
+/** The active tags by group, for the editor's chips (it shows the groups that apply to the chosen category). */
+export async function allTagGroups(): Promise<TagGroupOption[]> {
+  const groups = await listTagGroups(db, { activeOnly: true });
+  return groups
+    .filter((g) => g.tags.length > 0)
+    .map((g) => ({ slug: g.slug, label: g.label, single: g.single, categoryIds: g.categoryIds, tags: g.tags.map((t) => ({ slug: t.slug, label: t.label })) }));
+}
+
+export const allCategories = () => db.select({ id: categories.id, name: categories.name }).from(categories).orderBy(asc(categories.sortOrder), asc(categories.name));
+
+export async function listPlaceRows(filters: z.infer<typeof listFilterSchema>, destinationIds: string[]) {
+  const { q, destination, category, status, page } = filters;
+  const allowed = destination ? destinationIds.filter((id) => id === destination) : destinationIds;
+  if (!allowed.length) return { rows: [], total: 0 };
+  const where: SQL | undefined = and(
+    inArray(places.destinationId, allowed),
+    q ? ilike(places.name, `%${escapeLike(q)}%`) : undefined,
+    category ? eq(places.categoryId, category) : undefined,
+    // Merged places are gone for everyday work; they appear when asked for.
+    status ? eq(places.status, status) : ne(places.status, "merged"),
+  );
+
+  const [{ total }] = await db.select({ total: count() }).from(places).where(where);
+  const rows = await db
+    .select({
+      id: places.id,
+      name: places.name,
+      status: places.status,
+      area: places.area,
+      updatedAt: places.updatedAt,
+      destinationId: places.destinationId,
+      destinationName: destinations.name,
+      categoryName: categories.name,
+    })
+    .from(places)
+    .innerJoin(destinations, eq(destinations.id, places.destinationId))
+    .innerJoin(categories, eq(categories.id, places.categoryId))
+    .where(where)
+    .orderBy(desc(places.updatedAt), desc(places.id))
+    .limit(PAGE_SIZE)
+    .offset((page - 1) * PAGE_SIZE);
+
+  // Cover thumbnails in one query (approved photos, cover first), not one per row.
+  const covers = new Map<string, string>();
+  if (rows.length) {
+    const photoRows = await db
+      .select()
+      .from(photos)
+      .where(and(inArray(photos.placeId, rows.map((r) => r.id)), eq(photos.status, "approved")))
+      .orderBy(desc(photos.isCover), asc(photos.sortOrder), asc(photos.createdAt));
+    for (const p of photoRows) if (!covers.has(p.placeId)) covers.set(p.placeId, photoSrc(p, 160));
+  }
+  return { rows: rows.map((r) => ({ ...r, cover: covers.get(r.id) ?? null })), total };
+}
+
+export async function getPlaceDetail(id: string) {
+  const [row] = await db
+    .select({
+      place: places,
+      destinationName: destinations.name,
+      destinationSlug: destinations.slug,
+      categoryName: categories.name,
+    })
+    .from(places)
+    .innerJoin(destinations, eq(destinations.id, places.destinationId))
+    .innerJoin(categories, eq(categories.id, places.categoryId))
+    .where(eq(places.id, id))
+    .limit(1);
+  if (!row) return null;
+
+  const [identifiers, history, [photoCount], [planCount], redirects, mergedInto, tagSlugs] = await Promise.all([
+    db.select({ kind: placeIdentifiers.kind, value: placeIdentifiers.valueNormalized }).from(placeIdentifiers).where(eq(placeIdentifiers.placeId, id)).orderBy(asc(placeIdentifiers.kind)),
+    db
+      .select({
+        id: auditLog.id,
+        action: auditLog.action,
+        actorType: auditLog.actorType,
+        actorName: user.name,
+        before: auditLog.before,
+        after: auditLog.after,
+        createdAt: auditLog.createdAt,
+      })
+      .from(auditLog)
+      .leftJoin(user, eq(user.id, auditLog.actorId))
+      .where(and(eq(auditLog.entityType, "place"), eq(auditLog.entityId, id)))
+      .orderBy(desc(auditLog.createdAt))
+      .limit(50),
+    db.select({ n: count() }).from(photos).where(eq(photos.placeId, id)),
+    db.select({ n: count() }).from(planItems).where(eq(planItems.placeId, id)),
+    db.select({ oldSlug: slugRedirects.oldSlug }).from(slugRedirects).where(eq(slugRedirects.placeId, id)),
+    row.place.mergedIntoId
+      ? db.select({ id: places.id, name: places.name }).from(places).where(eq(places.id, row.place.mergedIntoId)).limit(1)
+      : Promise.resolve([]),
+    placeTagSlugs(db, id),
+  ]);
+  const verifiedBy = row.place.verifiedById
+    ? ((await db.select({ name: user.name }).from(user).where(eq(user.id, row.place.verifiedById)).limit(1))[0]?.name ?? null)
+    : null;
+  return {
+    ...row,
+    verifiedByName: verifiedBy,
+    tagSlugs,
+    identifiers,
+    history,
+    redirects: redirects.map((r) => r.oldSlug),
+    counts: { photos: photoCount.n, identifiers: identifiers.length, planItems: planCount.n },
+    mergedInto: mergedInto[0] ?? null,
+  };
+}
+export type PlaceDetail = NonNullable<Awaited<ReturnType<typeof getPlaceDetail>>>;
+
+/** The place that already owns this Facebook page (identifier `facebook.com/...`), following a merge to the place that was kept. */
+export async function placeByFacebookIdentifier(identifier: string) {
+  const [hit] = await db
+    .select({ id: places.id, name: places.name, destinationId: places.destinationId, mergedIntoId: places.mergedIntoId })
+    .from(placeIdentifiers)
+    .innerJoin(places, eq(places.id, placeIdentifiers.placeId))
+    .where(and(eq(placeIdentifiers.kind, "facebook_url"), eq(placeIdentifiers.valueNormalized, identifier)))
+    .limit(1);
+  if (!hit) return null;
+  if (!hit.mergedIntoId) return hit;
+  const [kept] = await db.select({ id: places.id, name: places.name, destinationId: places.destinationId, mergedIntoId: places.mergedIntoId }).from(places).where(eq(places.id, hit.mergedIntoId)).limit(1);
+  return kept ?? hit;
+}
+
+/** Destinations (among `ids`) that have at least one place, for the list's city filter. */
+export async function destinationsWithPlaces(ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const rows = await db.selectDistinct({ id: places.destinationId }).from(places).where(and(inArray(places.destinationId, ids), ne(places.status, "merged")));
+  return rows.map((r) => r.id);
+}
