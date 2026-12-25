@@ -234,6 +234,13 @@ describe("staff management", () => {
     expect((await changeRole(stale, backup, "admin")).ok).toBe(true);
     expect((await setDisabled(stale, backup, true)).ok).toBe(true);
 
+    // Earlier tests in this run left active admins of their own (actors, the bootstrap admin); retire them so
+    // `lastOne` really is the last active admin whenever no admin from outside this run exists.
+    await db
+      .update(user)
+      .set({ status: "disabled" })
+      .where(and(eq(user.role, "admin"), eq(user.status, "active"), like(user.email, `%.${RUN}@wtglg-test.dev`), not(inArray(user.id, [lastOne]))));
+
     if (others === 0) {
       // `lastOne` is now the only active admin in the database. (On a shared dev DB with other
       // admins this part cannot hold; CI starts from an empty table.)
