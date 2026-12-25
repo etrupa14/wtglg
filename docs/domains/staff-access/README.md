@@ -9,7 +9,10 @@
 | M1 | Magic-link sign-in, bootstrap admin, invites, role change, disable/re-enable, `can()` with empty scopes, admin shell | ✅ Live |
 | M1 | Destination scopes for moderators (`staff_scopes` table + scope check in `can()`) | 🚩 Prepared, no rows and no UI yet |
 | _(no ticket)_ | UI to assign destination scopes to a moderator | 📋 Planned ("per-city moderators", Later) |
-| _(no ticket)_ | Shared (multi-instance) sign-in throttle | ❌ Not implemented |
+| _(no ticket)_ | Sign-in hardening: per-IP and per-email rate limits, disabled unused better-auth endpoints, hashed link tokens, production auth-config fail-fast, last-active-admin protection, `can()` fails closed for scoped moderators | ✅ Live (tested) |
+| _(no ticket)_ | better-auth rate limits on the raw auth API: `/sign-in/magic-link` 5 per 10 min, `/magic-link/verify` 20 per 10 min, per IP, production only | ✅ Live |
+| _(no ticket)_ | Permission checks inside the domain services (places, photos, submissions take a `StaffActor` and call `can()`) | ✅ Live (tested) |
+| _(no ticket)_ | Shared (multi-instance) sign-in rate limit | ❌ Not implemented |
 
 ## Apps involved
 
@@ -32,5 +35,7 @@
 
 - [moderation](../moderation/README.md) — moderators act through `can()` (`place.approve`, `photo.approve`, `submission.review`)
 - [cities](../cities/README.md) — destinations are admin-only (`destination.manage`) and are what staff scopes point at
-- [places](../places/README.md) — `place.edit`; places record `created_by_id` (a staff user)
-- [source-ingestion](../source-ingestion/README.md) — imports are staff-only and record `created_by_id`
+- [places](../places/README.md) — `place.edit`, `place.approve`; places record `created_by_id` (a staff user)
+- [photos](../photos/README.md) — `photo.approve`, `place.edit` for staff uploads
+- [community-submissions](../community-submissions/README.md) — `submission.review`
+- [source-ingestion](../source-ingestion/README.md) — planned imports (M7) are staff-only

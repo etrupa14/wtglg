@@ -2,23 +2,16 @@ import "server-only";
 import { auth } from "./server";
 import { normalizeEmail } from "./access";
 import { awaitingDelivery } from "./delivery";
+import { clientIp, createRateLimiter } from "@/lib/rate-limit";
 
-// Process-local throttle so the sign-in form can't be used to flood one inbox. Silent: callers
-// get the same result whether or not a request was throttled.
-const WINDOW_MS = 60_000;
-const MAX_PER_WINDOW = 3;
-const recent = new Map<string, number[]>();
+// Process-local throttles so the sign-in form can't be used to flood one inbox or to probe from one
+// address. Silent: callers get the same result whether or not a request was throttled.
+const emailLimiter = createRateLimiter({ windowMs: 60 * 60_000, max: 5 });
+const ipLimiter = createRateLimiter({ windowMs: 10 * 60_000, max: 10 });
 
-function throttled(email: string, now = Date.now()) {
-  const hits = (recent.get(email) ?? []).filter((t) => now - t < WINDOW_MS);
-  if (hits.length >= MAX_PER_WINDOW) {
-    recent.set(email, hits);
-    return true;
-  }
-  hits.push(now);
-  recent.set(email, hits);
-  if (recent.size > 5000) for (const [k, v] of recent) if (v.every((t) => now - t >= WINDOW_MS)) recent.delete(k);
-  return false;
+/** Per-client-IP limit for the public sign-in form. False = over the limit (respond as usual, send nothing). */
+export function signInIpAllowed(headers: Headers): boolean {
+  return ipLimiter.allow(clientIp(headers));
 }
 
 /**
@@ -28,7 +21,7 @@ function throttled(email: string, now = Date.now()) {
  */
 export async function requestSignInLink(email: string, headers: Headers, options: { awaitSend?: boolean } = {}) {
   const normalized = normalizeEmail(email);
-  if (throttled(normalized)) return;
+  if (!emailLimiter.allow(normalized)) return;
   const issue = () =>
     auth.api.signInMagicLink({
       body: { email: normalized, callbackURL: "/admin", errorCallbackURL: "/admin/sign-in" },

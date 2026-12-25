@@ -412,3 +412,5 @@ svg.lucide { flex: none; }
 .strip figcaption a { color: inherit; }
 .strip-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .strip:has(> figure:only-child) { grid-auto-columns: 100%; }
+
+.place-suggest { margin-block: var(--space-6) var(--space-2); }

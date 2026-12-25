@@ -1,12 +1,39 @@
 # Places — data flow
 
-All flows live in `web/src/lib/places/service.ts`. Each mutation is a single transaction; cache revalidation (`revalidatePublicData`) runs **after** commit and only when the change is publicly visible.
+All flows live in `web/src/lib/places/service.ts`. Each mutation is a single transaction that first locks the row, then checks `can()` for the place's destination (`PlacePermissionError` if denied); cache revalidation (`revalidatePublicData`) runs **after** commit and only when the change is publicly visible.
+
+## Admin screens (`/admin/places`)
+
+```mermaid
+sequenceDiagram
+  actor St as Staff
+  participant P as Places pages
+  participant A as actions.ts (server actions)
+  participant S as place service
+  St->>P: /admin/places (requireCanAnywhere place.edit)
+  P-->>St: places in editable destinations, filters q / destination / category / status, 25 per page
+  St->>P: /admin/places/new
+  loop while typing (debounced, create only)
+    P->>A: checkDuplicates(name, lat/lng, destination, address, phone, website, socials)
+    A-->>P: candidates (score, reasons, sameIdentifier, canOpen)
+  end
+  St->>A: createPlaceAction (intent pending | approve)
+  A->>A: requireCan place.edit (+ place.approve for approve) on the chosen destination
+  A->>S: createPlace(..., { type: staff, staff, approve })
+  A-->>St: redirect /admin/places/<id>?saved=created|approved
+  St->>A: updatePlaceAction / placeStatusAction (after confirmation) / mergePlaceAction
+  A->>A: requireCan on the place's destination (both for merge)
+  A->>S: updatePlace / approve / reject(note) / hide(note?) / unhide / reopen / mergePlaces
+  A-->>St: redirect with ?saved=<intent> (merge: to the survivor), or the error on the form
+```
+
+Domain errors come back as form messages: a taken identifier is shown on its field ("Already used by X."), `InvalidPlaceStateError` / `PlaceValidationError` as the message, `PlacePermissionError` as "You can't do that in this destination.", a missing place as "That place no longer exists.". Unknown errors propagate to the error boundary.
 
 ## Create (staff "create and approve", or pending)
 
 ```mermaid
 sequenceDiagram
-  participant C as Caller (admin UI / queue, future)
+  participant C as Caller (admin form / submission review)
   participant M as findMatches
   participant S as createPlace
   participant DB as Postgres
@@ -16,8 +43,9 @@ sequenceDiagram
   M->>DB: identifier hit OR within 500 m OR similar name in destination
   M-->>C: ranked PlaceMatch[] (score, reasons)
   Note over C: Human decides: new place, merge, or cancel
-  C->>S: CreatePlaceInput + actor {type, id, approve?}
-  S->>S: zod validate; guest + approve -> PlaceValidationError
+  C->>S: CreatePlaceInput + actor {type: staff, staff, approve?} | {type: guest|system}
+  S->>S: zod validate; non-staff + approve -> PlaceValidationError
+  S->>S: staff: can(place.edit) [+ can(place.approve) if approve] on destination, else PlacePermissionError
   S->>S: collect identifiers (extra + identifierFields + phone/website)
   S->>DB: BEGIN; load destination (missing -> PlaceValidationError)
   S->>DB: assertIdentifiersFree (hit -> DuplicateIdentifierError naming owner/survivor)
@@ -39,8 +67,9 @@ sequenceDiagram
   participant C as Caller
   participant S as updatePlace
   participant DB as Postgres
-  C->>S: id, patch (any subset of fields), actor
+  C->>S: id, patch (any subset of fields), staff
   S->>DB: BEGIN; SELECT ... FOR UPDATE (missing -> PlaceNotFoundError)
+  S->>S: can(place.edit, place's destination) else PlacePermissionError
   alt status = merged
     S-->>C: InvalidPlaceStateError (edit the survivor)
   end
@@ -59,12 +88,21 @@ sequenceDiagram
   end
 ```
 
-Empty patch (or a name equal to the current one with nothing else) returns the row unchanged, without audit or revalidation.
+Only the fields present in the patch are written; absent fields keep their values (no schema defaults on update). Empty patch (or a name equal to the current one with nothing else) returns the row unchanged, without audit or revalidation.
 
-## Approve / reject
+## Status changes
 
-- `approvePlace`: locks the row; `approved` → no-op (idempotent, no revalidation); `merged` → `InvalidPlaceStateError`; otherwise sets `approved` and `published_at` (kept if already set, e.g. re-approving a hidden or rejected place). Audits and revalidates.
-- `rejectPlace(id, actor, reason?)`: only `pending` → `rejected`; already `rejected` is a no-op; anything else throws. Reason goes in the audit `after`. No revalidation (it was never public).
+All need `place.approve` in the place's destination, lock the row, and are idempotent (a repeat returns the row without audit or revalidation).
+
+| Function | From → to | Audit | Revalidates |
+|---|---|---|---|
+| `approvePlace(id, staff)` | `pending` / `hidden` → `approved`; sets `published_at` if unset. `rejected` → error ("re-open it before approving"); `merged` → error | `place.approve` | yes |
+| `rejectPlace(id, staff, reason?)` | `pending` → `rejected`; anything else → error | `place.reject` with `reason` | no (never public) |
+| `hidePlace(id, staff, reason?)` | `approved` → `hidden` | `place.hide` with `reason` | yes |
+| `unhidePlace(id, staff)` | `hidden` → `approved` (keeps `published_at`) | `place.unhide` | yes |
+| `reopenPlace(id, staff)` | `rejected` → `pending` | `place.reopen` | no |
+
+The admin UI offers only the valid buttons per status and requires a note to reject. Hiding also happens from the queue when staff mark a report handled with "hide" (reason `Report: <reason>`).
 
 ## Merge (duplicate into survivor)
 
@@ -73,9 +111,10 @@ sequenceDiagram
   participant C as Caller
   participant S as mergePlaces(source, target)
   participant DB as Postgres
-  C->>S: sourceId, targetId, actor
+  C->>S: sourceId, targetId, staff
   S->>DB: BEGIN; lock both rows in sorted id order (no deadlock between opposite merges)
-  S->>S: refuse self-merge, source already merged, target merged/rejected
+  S->>S: can(place.approve) on both destinations
+  S->>S: refuse self-merge, source already merged, target merged/rejected, approved source into non-approved target
   S->>DB: photos -> target (sort after target's; drop source cover if target has one)
   S->>DB: place_identifiers -> target (globally unique, cannot collide)
   S->>DB: plan_items -> target (drop where the plan already has target)

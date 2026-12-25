@@ -5,7 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { staffScopes, user } from "@/db/schema";
-import { can, type Action, type StaffActor } from "@/lib/permissions";
+import { can, canAnywhere, type Action, type StaffActor } from "@/lib/permissions";
 import { auth } from "./server";
 
 export type Staff = StaffActor & { name: string; email: string };
@@ -44,5 +44,12 @@ export async function requireStaff(): Promise<Staff> {
 export async function requireCan(action: Action, target: { destinationId?: string | null } = {}): Promise<Staff> {
   const staff = await requireStaff();
   if (!can(staff, action, target)) notFound();
+  return staff;
+}
+
+/** Like `requireCan`, for list pages that are open to anyone who may act on at least one destination (rows are then scoped). */
+export async function requireCanAnywhere(action: Action): Promise<Staff> {
+  const staff = await requireStaff();
+  if (!canAnywhere(staff, action)) notFound();
   return staff;
 }

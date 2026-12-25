@@ -1,0 +1,54 @@
+/* Photo contribution UI. Violet = "yours / the community's"; imported by the components that use it. */
+
+/* ---------- Uploader ---------- */
+.pu { display: flex; flex-direction: column; gap: var(--space-4); }
+.pu-pick { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); padding: var(--space-5); border: 2px dashed var(--violet); border-radius: var(--radius-lg); background: var(--violet-tint); }
+.pu-pick .btn { justify-content: center; }
+.pu-pick .help { text-align: center; }
+.pu-pick svg, .pu-submit svg { width: 18px; height: 18px; }
+/* Camera capture only makes sense where there is a camera to open; desktops get "Choose" only. */
+@media (hover: hover) and (pointer: fine) { .pu-camera { display: none; } }
+.pu-preview { border-radius: var(--radius-lg); overflow: hidden; background: var(--surface-alt); max-height: 320px; display: grid; place-items: center; }
+.pu-preview img { display: block; max-width: 100%; max-height: 320px; object-fit: contain; }
+.pu-change { align-self: flex-start; background: none; border: 0; padding: var(--space-1) 0; color: var(--violet); font: 600 14px/20px var(--font-sans); cursor: pointer; text-decoration: underline; }
+.pu-change:disabled { opacity: .5; cursor: default; }
+.pu-opt { font-weight: 400; color: var(--ink-muted); }
+.pu-rights { padding: var(--space-3); border-radius: var(--radius-md); background: var(--violet-tint); }
+.pu-rights input { accent-color: var(--violet); }
+.pu-submit:disabled { opacity: .5; cursor: not-allowed; }
+.pu-status { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: 400 14px/20px var(--font-sans); color: var(--ink-muted); }
+.pu-spin { width: 16px; height: 16px; animation: pu-spin 1s linear infinite; }
+@keyframes pu-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pu-spin { animation: none; } }
+.pu-progress { display: flex; flex-direction: column; gap: var(--space-1); }
+.pu-progress progress { width: 100%; height: 8px; accent-color: var(--violet); }
+.pu-done { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-lg); background: var(--violet-tint); }
+.pu-thanks { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: 600 16px/24px var(--font-sans); color: var(--violet); }
+.pu-thanks svg { width: 20px; height: 20px; flex: none; }
+
+/* ---------- "Add a photo" on the place page ---------- */
+.add-photo { margin: 0 var(--space-4); }
+.add-photo-open { display: inline-flex; align-items: center; gap: var(--space-2); height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-pill); border: 1px solid var(--violet); background: transparent; color: var(--violet); font: 600 14px/20px var(--font-sans); cursor: pointer; }
+.add-photo-open:hover { background: var(--violet-tint); }
+.add-photo-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.add-photo-open svg { width: 18px; height: 18px; }
+.add-photo-panel { margin-top: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--surface-raised); display: flex; flex-direction: column; gap: var(--space-3); }
+.add-photo-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.add-photo-head h2 { margin: 0; font: 700 18px/24px var(--font-sans); }
+
+/* ---------- Staff photo grid and review ---------- */
+.ph-grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); list-style: none; margin: 0; padding: 0; }
+.ph-card { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-raised); min-width: 0; }
+.ph-card-media { position: relative; aspect-ratio: 4 / 3; border-radius: var(--radius-md); overflow: hidden; background: var(--surface-alt); display: grid; place-items: center; color: var(--ink-muted); font: 400 13px/18px var(--font-sans); }
+.ph-card-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ph-card-meta { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.ph-card-facts { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px var(--space-3); font: 400 13px/18px var(--font-sans); }
+.ph-card-facts dt { color: var(--ink-muted); }
+.ph-card-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ph-card-edit { display: flex; flex-direction: column; gap: var(--space-2); }
+.ph-card-edit .input { height: 40px; font-size: 14px; }
+.ph-card-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ph-card-actions form { display: contents; }
+.ph-review { max-width: 720px; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-6); }
+.ph-review .ph-card-media { aspect-ratio: auto; max-height: 70vh; min-height: 200px; }
+.ph-review .ph-card-media img { object-fit: contain; height: auto; max-height: 70vh; }

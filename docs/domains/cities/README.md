@@ -11,7 +11,8 @@
 | M1 | Categories admin `/admin/categories` (configured alongside destinations) | ✅ Live |
 | M1 | PH seed: 12 sample destinations (7 active) via `npm run db:seed` | ✅ Live (dev/preview data) |
 | _(gap)_ | Changing a destination slug keeps old URLs working | ❌ Not implemented (old links break) |
-| _(gap)_ | Destination/category admin edits refresh public pages immediately | ❌ Not implemented (public cache expires on its own) |
+| _(no ticket)_ | Destination/category admin edits refresh public pages immediately (`revalidatePublicData`) | ✅ Live |
+| _(no ticket)_ | Reserved destination slugs (names of top-level routes and common static files) | ✅ Live (schema tests) |
 | _(later)_ | Per-destination moderators (`staff_scopes` rows + UI) | 📋 Planned (table and `can()` ready, empty) |
 | _(later)_ | Other countries; region grouping in the picker | 📋 Planned |
 

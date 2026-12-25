@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -15,6 +16,10 @@ export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const UPLOAD_URL_EXPIRY_SECONDS = 600;
 
 export const originalKey = (placeId: string, photoId: string) => `originals/${placeId}/${photoId}`;
+/** Processed variants are private until a moderator approves the photo... */
+export const processedVariantKey = (placeId: string, photoId: string, width: number) =>
+  `processed/${placeId}/${photoId}/${width}.webp`;
+/** ...then they are copied here, the only prefix CloudFront serves. */
 export const variantKey = (placeId: string, photoId: string, width: number) =>
   `public/${placeId}/${photoId}/${width}.webp`;
 
@@ -77,9 +82,28 @@ export async function createUploadUrl(opts: {
   return { url, headers: { "Content-Type": opts.contentType } };
 }
 
+/** Short-lived presigned GET for a private object (pending photos aren't served by CloudFront). */
+export async function createDownloadUrl(key: string, expiresInSeconds = 300): Promise<string> {
+  return getSignedUrl(client(), new GetObjectCommand({ Bucket: bucket(), Key: key }), { expiresIn: expiresInSeconds });
+}
+
 export async function putObject(key: string, body: Buffer, contentType: string, cacheControl?: string) {
   await client().send(
     new PutObjectCommand({ Bucket: bucket(), Key: key, Body: body, ContentType: contentType, CacheControl: cacheControl }),
+  );
+}
+
+/** Server-side copy within the bucket; replaces the metadata so the copy gets its own content type and cache headers. */
+export async function copyObject(fromKey: string, toKey: string, contentType: string, cacheControl?: string) {
+  await client().send(
+    new CopyObjectCommand({
+      Bucket: bucket(),
+      Key: toKey,
+      CopySource: `${bucket()}/${fromKey.split("/").map(encodeURIComponent).join("/")}`,
+      MetadataDirective: "REPLACE",
+      ContentType: contentType,
+      CacheControl: cacheControl,
+    }),
   );
 }
 

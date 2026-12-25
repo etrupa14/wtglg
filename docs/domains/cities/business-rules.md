@@ -12,13 +12,15 @@
 | BR-8 | `placeCount` counts approved places only. | `placeCount` subquery in `web/src/lib/data/index.ts` | |
 | BR-9 | Place slugs are scoped by destination; the same place slug can exist in two destinations. | `UNIQUE(destination_id, slug)` | See [place-identity](../place-identity/business-rules.md). |
 | BR-10 | Country defaults to `PH`; nothing in the UI sets another country yet. | schema | Philippines first, other countries without a schema change. |
+| BR-11 | Slugs that would shadow a top-level route or common static file are refused ("That slug is reserved for a page of the site. Choose another."): `admin`, `api`, `near`, `plans`, `not-found`, `manifest`, `favicon`, `robots`, `sitemap`, `_next`, `static`, `public`. Keep the list in step with `src/app` when adding a top-level route. | `RESERVED_DESTINATION_SLUGS` in `web/src/app/admin/_lib/schemas.ts` (`destinationSchema`) | The slug is the first URL segment. |
+| BR-12 | Creating or editing a destination expires its public cache tag (both the old and new slug on a rename); category changes expire every destination and `categories`. | `revalidatePublicData` in `destinations/actions.ts`, `categories/actions.ts` | Activation, hiding and renames show at once. |
 
 ## Edge cases
 
 - **Changing a destination slug breaks every public URL under it** (`/<old>/...`): there is no destination-level redirect, and `slug_redirects` is keyed by destination id + place slug, so it does not help. Plans saved in browsers keep the old `destinationSlug` and link to 404s. The form warns: "It's part of public links, so changing it breaks old ones."
-- **Reserved paths**: the slug schema does not reserve names used by static routes. A destination slugged `admin`, `near` or `plans` is shadowed by those routes and unreachable publicly; `api` collides with the route handlers folder. Avoid them (not enforced).
-- **Deactivating a destination** hides it and all its places, but cached public pages keep showing them until `cacheLife("minutes")` expires, because the admin action doesn't expire public cache tags.
-- **Renaming a category** in admin doesn't change the visitor label: cards, the place line and "Nearby" use the static list in `web/src/lib/categories.ts` (`categoryName`), while the filter chips use the DB `plural` from `listCategories`, cached for hours and never expired by the admin action. A category with a slug outside the 10 launch slugs has no icon (`CategoryIcon`) and shows its slug as the name.
+- **Reserved slugs** are enforced by the form schema only (BR-11); a destination written by SQL or the seed is not checked. A new top-level route must be added to the list.
+- **Deactivating a destination** hides it and all its places at once (the action expires its public tag).
+- **Renaming a category** in admin updates place labels that come from the database (`placeCategoryName` on cards, the place line and "Nearby") and the filter chips; the shared-plan page still uses the static list in `web/src/lib/categories.ts` (`categoryName`). A category with a slug outside the 10 launch slugs gets the map-pin fallback icon (`CategoryIcon`).
 - **Re-running the seed** resets `is_active`, `sort_order` and other fields of the 12 sample destinations to the sample values, undoing admin edits to them.
 - The plan's launch list also names Quezon City, Pasig, Davao City and Iloilo City; they are not in the sample seed. Admin adds them.
 - `center` is stored and returned but no visitor screen uses it yet (no map view).
@@ -26,5 +28,4 @@
 ## Open questions
 
 - Should destination slugs be immutable once active, or get their own redirect table?
-- Should the admin actions call `revalidatePublicData([slug])` (and expire `categories`) so activation is immediate?
 - Region grouping in the picker (by `island_group`) and other countries: when?

@@ -1,40 +1,57 @@
 # Community submissions — business rules
 
-Rules marked **(planned)** come from `docs/plans/mvp-build-plan.md` and are not enforced in code yet.
-
 **BR-1 Every community contribution is held for approval.**
-Nothing a guest submits is public until staff approve it. Today: `createPlace` creates guest places as `pending` and refuses `approve` for non-staff; photos are always created `pending` (`web/src/lib/places/service.ts`, `web/src/lib/photos/intake.ts`). (planned) all guest input goes through a `submissions` row first.
+Nothing a guest submits is public until staff decide. Suggestions are stored only as `submissions` rows; the place is created or changed when staff approve. Photos are always created `pending`. Enforced: `web/src/lib/submissions/service.ts`, `createPlace` (refuses `approve` for non-staff), `web/src/lib/photos/intake.ts`.
 
-**BR-2 No login to contribute.** (planned)
-Guests are identified by an anonymous id in a signed, httpOnly, 1-year cookie; the `guests` row is created lazily on the first write (plan or submission).
+**BR-2 No login to contribute.**
+Guests are identified by an anonymous id in the httpOnly, one-year `wtg_guest` cookie; the `guests` row is created by `ensureGuest()` on the first submit. Enforced: `web/src/lib/guests/session.ts`, `web/src/app/suggest/actions.ts`.
 
-**BR-3 Photo uploads require a rights confirmation.**
-"I took this photo, or I have the owner's permission to share it" must be literally `true`; otherwise `PhotoIntakeError("rights_required")`. `rights_confirmed_at` is stored; optional credit and source URL. Confirmed photos are still `pending`. Enforced: `requestPhotoUpload`.
+**BR-3 Submissions are rate-limited.**
+At most 5 submissions per guest in a rolling 24 h (counted in the database, all kinds) and 20 per client IP in 24 h (in-process limiter: resets on restart, not shared between instances). Limits are checked after validation, so invalid input doesn't count. Message: "You've sent a lot of suggestions today. Please try again tomorrow." Enforced: `LIMITS`, `checkLimits` in `web/src/lib/submissions/service.ts`.
 
-**BR-4 Submissions are rate-limited per guest.** (planned)
-Limits are not yet defined. Note there is no shared rate-limit store yet; the only throttle in the codebase is the in-process staff sign-in throttle (`web/src/lib/auth/link.ts`), which would not hold across instances.
+**BR-4 Bots get a fake success.**
+A hidden `company` field (honeypot) that is filled makes the action return "Thanks" without storing anything. Enforced: `isBot` in `web/src/app/suggest/actions.ts`.
 
-**BR-5 Duplicates are suggested at intake.** (planned)
-`match_candidates` is filled from `findMatches` when the submission is created so the moderator sees likely duplicates with reasons. Matching suggests; humans decide.
+**BR-5 A new place needs a pin in the Philippines, from what the visitor pastes.**
+Accepted: "use my location" coordinates, `lat, lng` text, or a full Google Maps link. Short links (`maps.app.goo.gl`, `goo.gl`, `g.co`, `share.google`) are rejected because reading them would need a server-side fetch, which is never done. The pin must fall in lat 4.5–21.5, lng 116–127.5 and is rounded to 6 decimals. Enforced: `web/src/lib/submissions/location.ts`, `schemas.ts`.
 
-**BR-6 One queue for every origin.** (planned)
-`origin = community` submissions sit in the same queue as staff and import submissions (`submissions.origin`).
+**BR-6 New-place validation.**
+Name (≤ 120), an active destination, an existing category, pin, "what makes it good" (10–600), optional area (≤ 120), address (≤ 300), up to 5 links (≤ 300 each, split on whitespace/commas, de-duplicated). Enforced: `newPlaceSchema`, `submitNewPlace`.
 
-**BR-7 Submissions follow their place.**
+**BR-7 Duplicates are suggested at intake.**
+`match_candidates` is filled from `findMatches` (name, pin, address, destination, identifiers extracted from the links) so staff see likely duplicates with reasons. Matching suggests; staff decide (approve or merge). Enforced: `submitNewPlace`.
+
+**BR-8 Edits and reports only target approved places.**
+`submitEdit` / `submitReport` reload the place and refuse anything not `approved`. An edit keeps only fields that differ from the current values (`name`, `description`, `area`, `address`, `phone`, `website`, `hours`, `tip`, pin); the public form offers name, address, phone, website, hours, description and pin. No difference → rejected with "That's the same as what we already have."
+
+**BR-9 One open report per guest, place and reason.**
+A repeat report returns the existing pending one without consuming the limit. `other` needs details. Enforced: `submitReport`.
+
+**BR-10 Approved suggestions become community picks.**
+Approving a `new_place` with `origin = community` creates the place as approved with `is_community_pick = true` (staff can override), which shows the `community` tag publicly. Enforced: `approveSubmission` in `web/src/lib/submissions/review.ts`, `web/src/lib/data/index.ts`.
+
+**BR-11 Rejecting needs a note.**
+`rejectSubmission` requires a 1–500 character note, stored as `decision_note`. Enforced: `decisionNoteSchema`.
+
+**BR-12 Submissions follow their place.**
 `submissions.place_id` cascades on place delete; `guest_id` is set null if the guest row is removed, so a submission outlives its submitter. Enforced: `web/src/db/schema.ts`.
 
-**BR-8 Guest actions are audited as guests.** (partly existing)
-`writeAudit` supports `actor.type = "guest"`; `requestPhotoUpload` already audits `photo.upload_requested` with the guest id.
+**BR-13 Guest actions are audited as guests.**
+Every submission writes `submission.create` (`actor_type = guest`) in the same transaction as the insert; decisions write `submission.approve` / `submission.reject` / `submission.merge` as staff.
+
+**BR-14 Visitor text is never trusted as markup.**
+Payloads are rendered as text; in the queue only `http(s)` links are clickable. Unknown server errors are logged by error code only, not with the submitted data.
 
 ## Edge cases
 
-- Lost cookie = lost link to past submissions; the submissions themselves still get reviewed.
-- A guest suggestion that matches an existing place by identifier would fail `createPlace` with `DuplicateIdentifierError`; the planned flow should offer merge/attach instead.
-- `submissions.place_id` cascade means deleting a place also deletes its pending edits/reports/photos submissions.
+- Lost cookie = a new guest id (fresh daily allowance per guest, the per-IP cap still applies) and no link to past submissions; they still get reviewed.
+- A suggested link that already belongs to another place makes approval fail with `DuplicateIdentifierError`; the queue tells staff to merge into that place instead.
+- The place behind an edit or report can be hidden, merged or deleted before review; approving then fails (deleted places cascade-delete their pending submissions).
+- `submissions.kind = photo` exists but is unused: guest photos are reviewed on `/admin/photos`.
 
-## Open questions
+## Known gaps
 
-- Can guests suggest edits to existing places in the MVP, or only new places and photos? (plan §7 Q2)
-- Rate-limit numbers and store (per guest id, per IP, per destination?).
-- Spam/abuse protection beyond rate limits (captcha, honeypot)?
-- Does a guest need any feedback on the decision (e.g. a "my submissions" list keyed by guest id)?
+- **Approval is not fully atomic with the place change.** The submission row is locked in one transaction, but `createPlace` / `updatePlace` / `hidePlace` commit in their own transactions. If recording the decision fails after the place change committed, the place change stands and the submission stays pending.
+- **No "my suggestions" page** and no feedback to the guest on the decision.
+- The per-IP limit is process-local (fine for the single-instance deploy).
+- Visitors can't suggest photos through `/suggest`; they use "Add a photo" on the place page.

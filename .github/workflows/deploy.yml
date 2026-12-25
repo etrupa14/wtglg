@@ -10,7 +10,10 @@
 #     BUILD_RUNNER          optional. Default "ubuntu-24.04-arm" (native arm64, free for PUBLIC repos).
 #                           For a PRIVATE repo set it to "ubuntu-latest": the build then runs arm64 under
 #                           QEMU, which works but is several times slower (more billed minutes).
-#   Environment "production" (Settings > Environments): add required reviewers. The deploy job waits there.
+#   Environment "production" (Settings > Environments): add yourself as required reviewer and limit
+#   deployment branches to main. The deploy job waits there. Also protect main (branch ruleset) and set
+#   Settings > Actions > "Require approval for all outside collaborators". The OIDC role trusts the
+#   environment, so these settings are what actually gate production.
 #   Secrets: none. AWS access is GitHub OIDC -> IAM role; GHCR uses the built-in GITHUB_TOKEN.
 name: Deploy
 
@@ -29,7 +32,7 @@ jobs:
     name: Build ${{ matrix.name }} (arm64)
     # Only after a green CI run of a push to main, or on manual dispatch.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-24.04-arm' }}
     timeout-minutes: 30

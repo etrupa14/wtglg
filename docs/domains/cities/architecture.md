@@ -33,9 +33,9 @@ flowchart LR
 | Table | `web/src/db/schema.ts` → `destinations` | See below |
 | Scopes table | `web/src/db/schema.ts` → `staff_scopes (staff_id, destination_id)` | Empty = staff member may work on every destination |
 | Admin list + form | `web/src/app/admin/(console)/destinations/page.tsx`, `DestinationForm.tsx` | Table of all destinations (active and hidden) sorted by `sort_order`, name; `?edit=<id>` loads the form |
-| Server actions | `web/src/app/admin/(console)/destinations/actions.ts` | `createDestination`, `updateDestination`: `requireCan("destination.manage")`, zod parse, insert/update + audit in one transaction, unique-slug error mapped to a field message, `revalidatePath("/admin/destinations")` |
-| Form schema | `web/src/app/admin/_lib/schemas.ts` → `destinationSchema`, `slugSchema` | Validation (see business rules). Tested in `schemas.test.ts`. |
-| Categories | `web/src/app/admin/(console)/categories/{page,actions,CategoryForm}.tsx`, `categorySchema` | Same pattern; slug, name, plural, lucide icon, sort order |
+| Server actions | `web/src/app/admin/(console)/destinations/actions.ts` | `createDestination`, `updateDestination`: `requireCan("destination.manage")`, zod parse, insert/update + audit in one transaction, unique-slug error mapped to a field message, `revalidatePath("/admin/destinations")` and `revalidatePublicData` (old and new slug) |
+| Form schema | `web/src/app/admin/_lib/schemas.ts` → `destinationSchema`, `slugSchema`, `RESERVED_DESTINATION_SLUGS` | Validation (see business rules). Tested in `schemas.test.ts`. |
+| Categories | `web/src/app/admin/(console)/categories/{page,actions,CategoryForm}.tsx`, `categorySchema` | Same pattern; slug, name, plural, lucide icon, sort order; actions expire every destination's public tag |
 | Public reads | `web/src/lib/data/index.ts` → `listDestinations`, `getDestination`, `listDestinationParams` | Active + ≥1 approved place, with `placeCount` |
 | Visitor type | `web/src/lib/types.ts` → `Destination`, `IslandGroup` | |
 | Sample/seed | `web/src/lib/data/sample.ts` → `destinations`; `web/scripts/seed.ts` | Upsert by slug |

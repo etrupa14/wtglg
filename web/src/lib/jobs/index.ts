@@ -52,7 +52,8 @@ export async function startWorkers(): Promise<void> {
   state.workersStarted = true;
   try {
     const boss = await getBoss();
-    await boss.work<PhotoProcessJob>(PHOTO_PROCESS_QUEUE, { batchSize: 1, localConcurrency: 2 }, async ([job]) => {
+    // One at a time: image decoding is memory-hungry.
+    await boss.work<PhotoProcessJob>(PHOTO_PROCESS_QUEUE, { batchSize: 1, localConcurrency: 1 }, async ([job]) => {
       const { processPhoto } = await import("@/lib/photos/intake");
       await processPhoto(job.data.photoId);
     });

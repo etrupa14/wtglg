@@ -9,6 +9,7 @@ sequenceDiagram
   actor U as Person
   participant F as SignInForm
   participant A as requestSignIn (server action)
+  participant IP as signInIpAllowed
   participant L as requestSignInLink
   participant BA as better-auth magicLink
   participant R as resolveSignInTarget
@@ -21,28 +22,34 @@ sequenceDiagram
   alt malformed
     A-->>F: field error "Enter a valid email address."
   else well-formed
-    A->>L: email
-    L->>L: throttle (3 / 60 s per email, in-process)
-    alt throttled
-      L-->>A: return silently
+    A->>IP: client IP (first X-Forwarded-For)
+    IP->>IP: 10 / 10 min per IP, in-process
+    alt over the IP limit
+      IP-->>A: false: send nothing
     else
-      L->>BA: signInMagicLink(email, callbackURL /admin)
-      BA->>DB: insert auth_verifications (15 min token)
-      BA->>R: sendMagicLink(email, url)
-      R->>DB: find staff_users by email
-      alt no row and email == ADMIN_EMAIL and no admin exists
-        R->>DB: tx: insert admin (active) + audit staff.bootstrap
-      else no row / disabled
-        R-->>BA: null (no email)
+      A->>L: email
+      L->>L: 5 / hour per email, in-process
+      alt over the email limit
+        L-->>A: return silently
+      else
+        L->>BA: signInMagicLink(email, callbackURL /admin)
+        BA->>DB: insert auth_verifications (15 min token, stored hashed)
+        BA->>R: sendMagicLink(email, url)
+        R->>DB: find staff_users by email
+        alt no row and email == ADMIN_EMAIL and no admin exists
+          R->>DB: tx: insert admin (active) + audit staff.bootstrap
+        else no row / disabled
+          R-->>BA: null (no email)
+        end
+        BA--)M: void sendMail(signInEmail) (not awaited)
       end
-      BA--)M: void sendMail(signInEmail) (not awaited)
     end
     A-->>F: always "If that address belongs to the team, a sign-in link is on its way."
   end
 ```
 
 Key points:
-- The response is identical for staff, non-staff, disabled staff, throttled requests and internal errors (errors are logged, never surfaced). The direct HTTP endpoint `POST /api/auth/sign-in/magic-link` also answers `{ status: true }` for everyone (covered by `access.test.ts`).
+- The response is identical for staff, non-staff, disabled staff, rate-limited requests and internal errors (errors are logged by code only, never surfaced). The direct HTTP endpoint `POST /api/auth/sign-in/magic-link` also answers `{ status: true }` for everyone (covered by `access.test.ts`); in production it is limited by better-auth to 5 requests per 10 minutes per IP (429 beyond that).
 - The email is sent without awaiting so response time doesn't reveal whether a mail was sent.
 - better-auth issues the verification token before calling `sendMagicLink`, so a token row can exist for a non-staff address; it is never mailed and expires after 15 minutes.
 - Invited staff get the "You're invited" wording; everyone else gets "Your wtglg sign-in link".
@@ -57,6 +64,7 @@ sequenceDiagram
   participant DB as Postgres
 
   U->>API: GET link (token)
+  Note over API: production: 20 per 10 min per IP, else 429
   API->>BA: verify token (once, unexpired)
   alt invalid / expired / used
     BA-->>U: 302 /admin/sign-in?error=...
@@ -96,7 +104,7 @@ sequenceDiagram
     alt no session / not active
       S-->>B: redirect /admin/sign-in
     else
-      S->>S: requireCan(action) → can()
+      S->>S: requireCan(action, { destinationId }) → can(), or requireCanAnywhere(action) on list pages
       alt not allowed
         S-->>B: 404 (notFound)
       else
@@ -127,8 +135,12 @@ sequenceDiagram
     IS-->>SA: "That email is already on the team." (field email)
   else
     IS->>DB: audit staff.invite
-    SA->>L: send first link (invited wording)
-    SA-->>A: "Invited x. They'll get an email with a sign-in link."
+    SA->>L: send first link (invited wording), awaitSend: true
+    alt SMTP failed
+      SA-->>A: "Invited x, but the email could not be sent. Ask them to request a link on the sign-in page."
+    else
+      SA-->>A: "Invited x. They'll get an email with a sign-in link."
+    end
   end
 ```
 
@@ -136,8 +148,8 @@ The invitee becomes `active` on their first successful sign-in (flow 2).
 
 ## 5. Change role / disable / re-enable (admin)
 
-- `changeRole(actor, staffId, role)` — refuses self; locks the row (`FOR UPDATE`); no-op if unchanged; otherwise updates and writes `staff.role_change` with before/after role.
-- `setDisabled(actor, staffId, true)` — refuses self; sets `disabled`, **deletes all of the member's `staff_sessions`** in the same transaction, writes `staff.disable`.
+- `changeRole(actor, staffId, role)` — refuses self; locks every admin row (id order), then the target row (`FOR UPDATE`); no-op if unchanged; refuses to demote the last active admin; otherwise updates and writes `staff.role_change` with before/after role.
+- `setDisabled(actor, staffId, true)` — refuses self; locks the admin rows the same way and refuses to disable the last active admin; sets `disabled`, **deletes all of the member's `staff_sessions`** in the same transaction, writes `staff.disable`.
 - `setDisabled(actor, staffId, false)` — sets `active` if `email_verified` (they have signed in before), else back to `invited`; writes `staff.enable`.
 
 All three return `{ ok: false, error }` instead of throwing; the Staff page shows the error and revalidates `/admin/staff` on success.

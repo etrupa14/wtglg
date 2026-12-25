@@ -7,21 +7,28 @@ const { revalidateTag } = vi.hoisted(() => ({ revalidateTag: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidateTag, cacheTag: vi.fn(), cacheLife: vi.fn() }));
 
 import { db } from "@/db";
+import type { StaffActor } from "@/lib/permissions";
 import {
   DuplicateIdentifierError,
   InvalidPlaceStateError,
+  PlacePermissionError,
   PlaceValidationError,
   approvePlace,
   createPlace,
   findMatches,
+  hidePlace,
   mergePlaces,
   rejectPlace,
+  reopenPlace,
+  unhidePlace,
   updatePlace,
 } from ".";
 
 const run = randomUUID().slice(0, 8);
 const staffId = `staff-test-${run}`;
-const staff = { type: "staff" as const, id: staffId };
+const staff: StaffActor = { id: staffId, role: "admin", status: "active", scopedDestinationIds: [] };
+const staffCreate = { type: "staff" as const, staff };
+const approving = { type: "staff" as const, staff, approve: true };
 let destinationId: string;
 let otherDestinationId: string;
 let categoryId: string;
@@ -32,7 +39,7 @@ const HERE = { lat: 9.7869, lng: 126.1563 };
 const base = (name: string, over: Record<string, unknown> = {}) => ({ destinationId, categoryId, name, lat: HERE.lat, lng: HERE.lng, ...over });
 
 const createdPlaceIds = new Set<string>();
-async function make(name: string, over: Record<string, unknown> = {}, actor: Parameters<typeof createPlace>[1] = staff) {
+async function make(name: string, over: Record<string, unknown> = {}, actor: Parameters<typeof createPlace>[1] = staffCreate) {
   const place = await createPlace(base(name, over), actor);
   createdPlaceIds.add(place.id);
   return place;
@@ -96,12 +103,12 @@ describe("createPlace", () => {
   });
 
   it("approves on creation for staff only, sets publishedAt and revalidates", async () => {
-    const p = await make("Approved Spot", {}, { ...staff, approve: true });
+    const p = await make("Approved Spot", {}, approving);
     expect(p.status).toBe("approved");
     expect(p.publishedAt).toBeInstanceOf(Date);
     expect(revalidateTag).toHaveBeenCalledWith(`destination:${destinationSlug}`, { expire: 0 });
     expect(revalidateTag).toHaveBeenCalledWith("places", { expire: 0 });
-    await expect(createPlace(base("Sneaky"), { type: "guest", approve: true })).rejects.toBeInstanceOf(PlaceValidationError);
+    await expect(createPlace(base("Sneaky"), { type: "guest", approve: true } as never)).rejects.toBeInstanceOf(PlaceValidationError);
   });
 
   it("suffixes slugs on collision within a destination, but not across destinations", async () => {
@@ -112,7 +119,7 @@ describe("createPlace", () => {
   });
 
   it("does not reuse a slug that redirects to another place", async () => {
-    const a = await make("Old Name", {}, { ...staff, approve: true });
+    const a = await make("Old Name", {}, approving);
     await updatePlace(a.id, { name: "Brand New" }, staff);
     const again = await make("Old Name", { lat: HERE.lat + 0.2 });
     expect(again.slug).toBe("old-name-2");
@@ -120,7 +127,7 @@ describe("createPlace", () => {
 
   it("rejects an identifier that belongs to another place, naming it", async () => {
     const existing = await make("Owner Place", { identifierFields: { instagram: "@owner_place" } });
-    const err = await createPlace(base("Dupe Place", { identifierFields: { instagram: "https://instagram.com/Owner_Place/" } }), staff).catch((e) => e);
+    const err = await createPlace(base("Dupe Place", { identifierFields: { instagram: "https://instagram.com/Owner_Place/" } }), staffCreate).catch((e) => e);
     expect(err).toBeInstanceOf(DuplicateIdentifierError);
     expect(err.message).toContain("Owner Place");
     expect(err.existing.id).toBe(existing.id);
@@ -129,9 +136,9 @@ describe("createPlace", () => {
   });
 
   it("validates input and rolls back on failure", async () => {
-    await expect(createPlace(base("  "), staff)).rejects.toBeInstanceOf(PlaceValidationError);
-    await expect(createPlace(base("Bad Lat", { lat: 123 }), staff)).rejects.toBeInstanceOf(PlaceValidationError);
-    await expect(createPlace(base("No Dest", { destinationId: randomUUID() }), staff)).rejects.toBeInstanceOf(PlaceValidationError);
+    await expect(createPlace(base("  "),staffCreate)).rejects.toBeInstanceOf(PlaceValidationError);
+    await expect(createPlace(base("Bad Lat", { lat: 123 }),staffCreate)).rejects.toBeInstanceOf(PlaceValidationError);
+    await expect(createPlace(base("No Dest", { destinationId: randomUUID() }),staffCreate)).rejects.toBeInstanceOf(PlaceValidationError);
   });
 });
 
@@ -199,8 +206,21 @@ describe("findMatches", () => {
 });
 
 describe("updatePlace", () => {
+  it("a partial update leaves every field it doesn't mention untouched", async () => {
+    const p = await make("Keep Fields", { description: "Great view", area: "Cloud 9", address: "Tourism Rd", isHiddenGem: true, isCommunityPick: true });
+    const updated = await updatePlace(p.id, { hours: "6am-6pm" }, staff);
+    expect(updated).toMatchObject({
+      hours: "6am-6pm",
+      description: "Great view",
+      area: "Cloud 9",
+      address: "Tourism Rd",
+      isHiddenGem: true,
+      isCommunityPick: true,
+    });
+  });
+
   it("writes a slug redirect when a published place is renamed, and audits before/after", async () => {
-    const p = await make("Before Name", {}, { ...staff, approve: true });
+    const p = await make("Before Name", {}, approving);
     revalidateTag.mockClear();
     const updated = await updatePlace(p.id, { name: "After Name", tip: "Bring cash" }, staff);
     expect(updated.slug).toBe("after-name");
@@ -219,7 +239,7 @@ describe("updatePlace", () => {
     expect(renamed.slug).toBe("draft-better");
     expect(await db.select().from(slugRedirects).where(eq(slugRedirects.placeId, pending.id))).toHaveLength(0);
 
-    const live = await make("Round Trip", {}, { ...staff, approve: true });
+    const live = await make("Round Trip", {}, approving);
     await updatePlace(live.id, { name: "Round Trip Two" }, staff);
     const back = await updatePlace(live.id, { name: "Round Trip" }, staff);
     expect(back.slug).toBe("round-trip");
@@ -278,15 +298,15 @@ describe("approve / reject", () => {
     const p = await make("To Reject");
     expect((await rejectPlace(p.id, staff, "spam")).status).toBe("rejected");
     expect((await rejectPlace(p.id, staff)).status).toBe("rejected");
-    const live = await make("Live One", {}, { ...staff, approve: true });
+    const live = await make("Live One", {}, approving);
     await expect(rejectPlace(live.id, staff)).rejects.toBeInstanceOf(InvalidPlaceStateError);
   });
 });
 
 describe("mergePlaces", () => {
   it("moves photos, identifiers and plan items, redirects the slug and marks the source merged", async () => {
-    const source = await make("Dup Source", { identifierFields: { facebook: "facebook.com/dupsource" } }, { ...staff, approve: true });
-    const target = await make("Dup Target", { lat: HERE.lat + 0.001, identifierFields: { instagram: "dup_target" } }, { ...staff, approve: true });
+    const source = await make("Dup Source", { identifierFields: { facebook: "facebook.com/dupsource" } }, approving);
+    const target = await make("Dup Target", { lat: HERE.lat + 0.001, identifierFields: { instagram: "dup_target" } }, approving);
     const photo = (placeId: string, isCover: boolean, sortOrder: number) => ({
       placeId, storageKey: `k-${randomUUID()}`, status: "approved" as const, isCover, sortOrder, rightsConfirmedAt: new Date(),
     });
@@ -336,7 +356,7 @@ describe("mergePlaces", () => {
     expect(revalidateTag).toHaveBeenCalledWith(`destination:${destinationSlug}`, { expire: 0 });
 
     // The merged identifier now names the survivor; merged places are not match candidates.
-    await expect(createPlace(base("Again", { identifierFields: { facebook: "facebook.com/dupsource" } }), staff)).rejects.toThrow(/Dup Target/);
+    await expect(createPlace(base("Again", { identifierFields: { facebook: "facebook.com/dupsource" } }), staffCreate)).rejects.toThrow(/Dup Target/);
     const matches = await findMatches({ name: "Dup Source", lat: source.location.y, lng: source.location.x });
     expect(matches.map((m) => m.place.id)).not.toContain(source.id);
   });
@@ -355,7 +375,7 @@ describe("mergePlaces", () => {
   });
 
   it("refuses to merge a published place into one that is not approved", async () => {
-    const source = await make("Live Source", {}, { ...staff, approve: true });
+    const source = await make("Live Source", {}, approving);
     const pending = await make("Pending Target", { lat: HERE.lat + 0.95 });
     const hidden = await make("Hidden Target", { lat: HERE.lat + 0.96 });
     await db.update(places).set({ status: "hidden" }).where(eq(places.id, hidden.id));
@@ -363,7 +383,7 @@ describe("mergePlaces", () => {
     await expect(mergePlaces(source.id, hidden.id, staff)).rejects.toBeInstanceOf(InvalidPlaceStateError);
     expect((await db.select().from(places).where(eq(places.id, source.id)))[0].status).toBe("approved");
 
-    const live = await make("Live Target", { lat: HERE.lat + 0.97 }, { ...staff, approve: true });
+    const live = await make("Live Target", { lat: HERE.lat + 0.97 }, approving);
     await mergePlaces(source.id, live.id, staff);
     expect((await db.select().from(places).where(eq(places.id, source.id)))[0].status).toBe("merged");
   });
@@ -378,5 +398,73 @@ describe("mergePlaces", () => {
     expect(aRow.mergedIntoId).toBe(c.id);
     const redirects = await db.select().from(slugRedirects).where(eq(slugRedirects.placeId, c.id));
     expect(redirects.map((r) => r.oldSlug).sort()).toEqual(["chain-a", "chain-b"]);
+  });
+});
+
+describe("hide / unhide / reopen", () => {
+  it("hides an approved place, hides idempotently, unhides, and audits each change", async () => {
+    const p = await make("Hide Me", {}, approving);
+    revalidateTag.mockClear();
+    expect((await hidePlace(p.id, staff, "closed for renovation")).status).toBe("hidden");
+    expect(revalidateTag).toHaveBeenCalledWith(`destination:${destinationSlug}`, { expire: 0 });
+    revalidateTag.mockClear();
+    expect((await hidePlace(p.id, staff)).status).toBe("hidden");
+    expect(revalidateTag).not.toHaveBeenCalled();
+    const back = await unhidePlace(p.id, staff);
+    expect(back.status).toBe("approved");
+    expect(back.publishedAt).toEqual(p.publishedAt);
+    const actions = (await db.select().from(auditLog).where(eq(auditLog.entityId, p.id))).map((a) => a.action).sort();
+    expect(actions).toEqual(["place.create", "place.hide", "place.unhide"]);
+  });
+
+  it("only hides approved places and only unhides hidden ones", async () => {
+    const pending = await make("Pending Hide");
+    await expect(hidePlace(pending.id, staff)).rejects.toBeInstanceOf(InvalidPlaceStateError);
+    await expect(unhidePlace(pending.id, staff)).rejects.toBeInstanceOf(InvalidPlaceStateError);
+  });
+
+  it("re-opens a rejected place as pending, and nothing else", async () => {
+    const p = await make("Reopen Me");
+    await rejectPlace(p.id, staff, "unclear");
+    expect((await reopenPlace(p.id, staff)).status).toBe("pending");
+    expect((await reopenPlace(p.id, staff)).status).toBe("pending");
+    const live = await make("Live Reopen", {}, approving);
+    await expect(reopenPlace(live.id, staff)).rejects.toBeInstanceOf(InvalidPlaceStateError);
+    expect((await db.select().from(auditLog).where(eq(auditLog.entityId, p.id))).some((a) => a.action === "place.reopen")).toBe(true);
+  });
+});
+
+describe("permissions", () => {
+  const moderator = (...scopes: string[]): StaffActor => ({ id: staffId, role: "moderator", status: "active", scopedDestinationIds: scopes });
+
+  it("lets a moderator scoped to the place's destination act, and refuses the other destination", async () => {
+    const inScope = moderator(destinationId);
+    const p = await make("Scoped Place");
+    expect((await updatePlace(p.id, { tip: "ok" }, inScope)).tip).toBe("ok");
+    expect((await approvePlace(p.id, inScope)).status).toBe("approved");
+
+    const outside = await make("Other Dest Place", { destinationId: otherDestinationId, lat: 15, lng: 120 });
+    await expect(updatePlace(outside.id, { tip: "no" }, inScope)).rejects.toBeInstanceOf(PlacePermissionError);
+    await expect(approvePlace(outside.id, inScope)).rejects.toBeInstanceOf(PlacePermissionError);
+    await expect(rejectPlace(outside.id, inScope)).rejects.toBeInstanceOf(PlacePermissionError);
+    await expect(hidePlace(p.id, moderator(otherDestinationId))).rejects.toBeInstanceOf(PlacePermissionError);
+    expect((await db.select().from(places).where(eq(places.id, outside.id)))[0]).toMatchObject({ status: "pending", tip: null });
+  });
+
+  it("checks both destinations on merge", async () => {
+    const a = await make("Merge Perm A");
+    const b = await make("Merge Perm B", { destinationId: otherDestinationId, lat: 15, lng: 120 });
+    await expect(mergePlaces(a.id, b.id, moderator(destinationId))).rejects.toBeInstanceOf(PlacePermissionError);
+    await expect(mergePlaces(a.id, b.id, moderator(otherDestinationId))).rejects.toBeInstanceOf(PlacePermissionError);
+    expect((await db.select().from(places).where(eq(places.id, a.id)))[0].status).toBe("pending");
+  });
+
+  it("refuses create and create-and-approve outside scope, and inactive staff", async () => {
+    const mod = { type: "staff" as const, staff: moderator(otherDestinationId) };
+    await expect(createPlace(base("Nope"), mod)).rejects.toBeInstanceOf(PlacePermissionError);
+    await expect(createPlace(base("Nope"), { ...mod, approve: true })).rejects.toBeInstanceOf(PlacePermissionError);
+    const disabled = { type: "staff" as const, staff: { ...staff, status: "disabled" as const } };
+    await expect(createPlace(base("Nope"), disabled)).rejects.toBeInstanceOf(PlacePermissionError);
+    expect(await db.select().from(places).where(eq(places.name, "Nope"))).toHaveLength(0);
   });
 });

@@ -2,14 +2,14 @@
 
 | Role | Access | What they see | Restrictions |
 |---|---|---|---|
-| Admin (`role = admin`, `status = active`) | All admin screens and all actions | Nav: Queue, Places, Destinations, Categories, Staff | Can't change their own role or disable themselves. Never limited by `staff_scopes` |
-| Moderator (`role = moderator`, `status = active`) | Content work: places, photos, queue | Nav: Queue, Places | Admin-only pages return 404. Limited to scoped destinations once `staff_scopes` rows exist (none today = all destinations) |
+| Admin (`role = admin`, `status = active`) | All admin screens and all actions | Nav: Queue, Photos, Places, Destinations, Categories, Staff | Can't change their own role or disable themselves, and the last active admin can't be demoted or disabled. Never limited by `staff_scopes` |
+| Moderator (`role = moderator`, `status = active`) | Content work: places, photos, queue | Nav: Queue, Photos, Places | Admin-only pages return 404. Limited to scoped destinations once `staff_scopes` rows exist (none today = all destinations); a scoped moderator is denied any check that doesn't name the destination |
 | Invited staff (`status = invited`) | Can request and use a sign-in link | — (becomes active on first sign-in) | `can()` denies everything while invited |
 | Disabled staff (`status = disabled`) | None | Sign-in form behaves as for any address, but no email arrives | No link sent, no session created, existing sessions deleted when disabled |
 | Visitor / guest | Public app only | — | No staff row → no link; `/admin/*` redirects to sign-in |
 | System | Bootstrap only | — | Audit `actor_type = system` for `staff.bootstrap` |
 
-## Permission gates — `can(staff, action, { destinationId })`
+## Permission gates — `can(staff, action, { destinationId })` and `canAnywhere(staff, action)`
 
 Source: `web/src/lib/permissions.ts` (tests: `permissions.test.ts`).
 
@@ -23,13 +23,24 @@ Source: `web/src/lib/permissions.ts` (tests: `permissions.test.ts`).
 | `photo.approve` | ✅ | ✅ | yes |
 | `submission.review` | ✅ | ✅ | yes |
 
-Evaluation order:
+What each content action covers:
+
+| Action | Covers |
+|---|---|
+| `place.edit` | List, create and edit places; staff photo upload; edit photo caption/credit/source |
+| `place.approve` | Create-and-approve; approve, reject, hide, unhide, re-open a place; merge (needed in both destinations) |
+| `photo.approve` | Photo review page; approve/reject/pending, set cover, re-process; edit photo details |
+| `submission.review` | Queue list and detail; approve (with overrides) or reject suggestions, edits and reports. Approving also runs the place service, which checks `place.edit` / `place.approve` itself |
+
+Evaluation order of `can()`:
 1. No actor, or `status !== "active"` → false (even for admins).
-2. Role not in the rule's roles → false.
+2. Role not in the rule's roles → false. (Steps 1–2 are `canAnywhere()`.)
 3. Action not scoped, or actor is admin → true.
 4. Moderator with **no scope rows → true (all destinations)**.
-5. No `destinationId` given → true ("can they do this anywhere", e.g. to show the queue).
+5. No `destinationId` given → **false** (fails closed).
 6. Otherwise true only if `destinationId` is in the moderator's scopes.
+
+`canAnywhere(staff, action)` answers "may they do this in at least one destination": use it for nav links and list pages (which then filter rows by scope), never to authorise a change to one record.
 
 Scopes can never grant an admin-only action.
 
@@ -38,13 +49,20 @@ Scopes can never grant an admin-only action.
 | Surface | Gate |
 |---|---|
 | `/admin/*` (proxy) | Session cookie present (optimistic only) |
-| Every console page | `requireStaff()` in `AdminShell`, plus `requireCan(<action>)` in the page |
-| `/admin/queue` | `submission.review` |
-| `/admin/places` | `place.edit` |
+| Every console page | `requireStaff()` in `AdminShell`, plus `requireCan(<action>)` or `requireCanAnywhere(<action>)` in the page |
+| `/admin/queue`, `/admin/queue/<id>` | `requireCanAnywhere("submission.review")`; each decision checked with `can("submission.review", { destinationId })` in `web/src/lib/submissions/review.ts` |
+| `/admin/photos` | `requireCanAnywhere("photo.approve")`; rows filtered by `can()`; actions `requireCan("photo.approve", { destinationId })` |
+| `/admin/places`, `/admin/places/new` | `requireCanAnywhere("place.edit")`; rows and destinations filtered by `can()` |
+| `/admin/places/<id>` | `can("place.edit", { destinationId })` (404 otherwise); status and merge controls need `place.approve` |
+| `/admin/places/<id>/photos` | `place.edit` or `photo.approve` for the destination; upload needs `place.edit` |
 | `/admin/destinations`, its actions | `destination.manage` |
 | `/admin/categories`, its actions | `category.manage` |
 | `/admin/staff`, its actions | `staff.manage` (page/action) and again inside `inviteStaff` / `changeRole` / `setDisabled` |
-| Nav links | Filtered by `can()` in `AdminShell` |
+| Nav links | Filtered in `AdminShell`: `canAnywhere()` for Queue, Photos and Places, `can()` for Destinations, Categories, Staff |
+| Place service | Every function takes the `StaffActor` and checks `can()` for the place's destination (`PlacePermissionError`) — `web/src/lib/places/service.ts` |
+| Photo services | Checked inside `web/src/lib/photos/intake.ts` and `admin.ts` with the place's `destinationId` (`photo.approve`, `place.edit`) |
+| Submission review | `web/src/lib/submissions/review.ts` (`SubmissionForbiddenError`) |
+| `/api/auth/*` | better-auth `rateLimit` per IP in production (see [business rules](./business-rules.md) BR-18a) |
 
 Unauthorised staff get a **404**, not a 403, so admin-only pages aren't advertised.
 

@@ -2,17 +2,19 @@
 
 **Where to go, get ready, let's go.** A community-driven, mobile-first places app (PWA), launching in the Philippines.
 
-> Naming: the product is **wtggrlg** (planned domain `wtggrlg.com`, not registered yet). The repo folder, the GitHub repo
+> Naming: the product is **wtggrlg** (domain `wtggrlg.com`, registered; the site is not live yet). The repo folder, the GitHub repo
 > (`wtglg`), the database name, Docker volumes, S3 bucket names and some UI strings still use **wtglg**, the old working
 > name. They are left as they are on purpose.
 
 ## What it does
 
 - **Visitors** pick a destination ("Where to?"), browse a calm, photo-first feed of places, open a place (photos,
-  Google Maps navigation, add to plan) and build multi-stop plans with route links. No login: plans belong to an
-  anonymous guest session in the browser.
-- **Everything is reviewed.** Staff entries, community submissions and paste-a-link imports (Facebook, Instagram,
-  Threads) are approved by the owner (admin) or appointed moderators before anything is public.
+  Google Maps navigation, add to plan) and build multi-stop plans with route links and share links. No login: plans are
+  kept in the browser and backed up to the server under an anonymous guest cookie.
+- **Visitors contribute.** They can suggest a place, suggest an edit, report a problem and add a photo.
+- **Everything is reviewed.** Staff entries, community suggestions and photos are approved by the owner (admin) or
+  appointed moderators before anything is public. Paste-a-link imports of public posts (Facebook, Instagram, Threads)
+  are planned and will go through the same review.
 - **No duplicates.** A place identity system (external identifiers, distance, name and address similarity) flags
   likely duplicates so staff can merge instead of creating a second copy.
 - **Photo rights.** Every photo upload needs an "I took this photo / I have permission" confirmation, and photos stay
@@ -26,13 +28,13 @@ locally; CI has not run on GitHub yet and nothing is deployed.
 | Milestone | Scope | Status |
 |---|---|---|
 | M0 | Scaffold, Docker, CI, production Dockerfile + compose, Terraform | Done locally. CI workflow written, not yet run on GitHub |
-| M1 | Staff magic-link sign-in, `can()` permissions (moderator scopes prepared, not enforced), admin pages for staff, destinations, categories | Done |
-| M2 | Places: identity library, places service (create / update / approve / reject / merge), duplicate matching, seed; visitor screens read from the database | Core done. Not built: Places admin screen and the duplicate-warning UI. Slug redirects are written but the place page does not follow them yet |
+| M1 | Staff magic-link sign-in, `can()` permissions, admin pages for staff, destinations, categories | Done. `can()` enforces destination scopes, but there is no screen to assign them yet (no scope rows = all destinations) |
+| M2 | Places: identity library, places service, duplicate matching, seed, Places admin | Done. `/admin/places`: list, search and filters; create with a live duplicate check; edit; approve / reject (with note) / hide / unhide / re-open / merge, each confirmed; audit history. The service checks permissions itself. Old URLs of renamed and merged places redirect. Gap: identifiers (social links, Google place ID) can only be set when creating a place |
 | M3 | Public discovery, PWA manifest, first deploy | Visitor screens and manifest exist. No service worker. Not deployed |
-| M4 | Photos: presigned upload with rights confirmation, processing, approve / reject, cover | Core done (library + background job). Not built: upload and approval screens. HEIC not supported |
-| M5 | Guest sessions, server-side plans, share links | Partly: plans live in the browser's `localStorage`; shared plans travel in the URL. Server-side plans and share tokens not built |
-| M6 | Community submissions + review queue | Not built (the `/admin/queue` page is a placeholder) |
-| M7 | Paste-a-link imports | Not built |
+| M4 | Photos: presigned upload with rights confirmation, processing, approve / reject, cover | Done. Visitors "Add a photo" on a place page (rights tick, HEIC → JPEG and downscale in the browser, 10 per hour); staff review at `/admin/photos` and manage a place's photos at `/admin/places/<id>/photos`. The server still can't decode HEIC itself |
+| M5 | Guest sessions, server-side plans, share links | Done. Plans are edited offline-first in `localStorage` and synced in the background under the `wtg_guest` cookie (last write wins per plan); share links `/p/<token>`; old `/plans/shared?stops=` links still work. Gaps: old 8-character plan URLs from before the migration don't resolve; stops of merged places are often dropped |
+| M6 | Community submissions + review queue | Done. `/suggest` (new place), `/suggest/edit` (edit or report, linked from every place page); limits 5 per guest and 20 per IP per day, honeypot; `/admin/queue` with tabs, duplicate candidates and merge, approve with overrides. Gaps: approve plus place change is not fully atomic; no "my suggestions" page |
+| M7 | Paste-a-link imports | Not built. Planned as paste-a-link only (no scraping), place facts only, into the review queue |
 
 ## Quick start
 
@@ -68,8 +70,9 @@ npm run build
 ```
 compose.yaml          Local services: Postgres/PostGIS, S3Mock, Mailpit
 web/                  The app: Next.js 16 (App Router), React 19, TypeScript, Tailwind v4, Drizzle
-  src/app/            Routes: visitor screens, /admin, /api/auth, /api/health
-  src/lib/            Domain code: auth, permissions, identity, places, photos, images, storage, jobs, data, plans
+  src/app/            Routes: visitor screens, /suggest, /p/<token>, /admin, /api/auth, /api/health
+  src/lib/            Domain code: auth, permissions, identity, places, photos, images, storage, jobs, data, plans,
+                      guests, submissions
   src/db/             Drizzle schema and lazy database connection
   drizzle/            SQL migrations
   design/tokens.json  Design tokens (source for src/styles/tokens.css)

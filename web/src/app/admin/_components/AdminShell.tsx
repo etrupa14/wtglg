@@ -2,15 +2,16 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { LogOut } from "lucide-react";
 import { requireStaff } from "@/lib/auth/session";
-import { can } from "@/lib/permissions";
+import { can, canAnywhere } from "@/lib/permissions";
 import { signOut } from "../actions";
 
 /** Signed-in frame: re-checks the session on the server for every admin page. */
 export async function AdminShell({ children }: { children: ReactNode }) {
   const staff = await requireStaff();
   const links = [
-    { href: "/admin/queue", label: "Queue", show: can(staff, "submission.review") },
-    { href: "/admin/places", label: "Places", show: can(staff, "place.edit") },
+    { href: "/admin/queue", label: "Queue", show: canAnywhere(staff, "submission.review") },
+    { href: "/admin/photos", label: "Photos", show: canAnywhere(staff, "photo.approve") },
+    { href: "/admin/places", label: "Places", show: canAnywhere(staff, "place.edit") },
     { href: "/admin/destinations", label: "Destinations", show: can(staff, "destination.manage") },
     { href: "/admin/categories", label: "Categories", show: can(staff, "category.manage") },
     { href: "/admin/staff", label: "Staff", show: can(staff, "staff.manage") },

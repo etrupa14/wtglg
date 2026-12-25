@@ -14,8 +14,9 @@ import {
   type Identifier,
   type IdentifierFields,
 } from "../identity";
-import { db, type Actor, type CreateActor, type Executor, type Tx } from "./db";
-import { DuplicateIdentifierError, InvalidPlaceStateError, PlaceNotFoundError, PlaceValidationError } from "./errors";
+import { can, type Action, type StaffActor } from "../permissions";
+import { db, type CreateActor, type Executor, type Tx } from "./db";
+import { DuplicateIdentifierError, InvalidPlaceStateError, PlaceNotFoundError, PlacePermissionError, PlaceValidationError } from "./errors";
 
 export type PlaceRow = typeof places.$inferSelect;
 
@@ -24,23 +25,33 @@ export type PlaceRow = typeof places.$inferSelect;
 const text = (max: number) => z.string().trim().max(max);
 const optionalText = (max: number) => text(max).nullish().transform((v) => (v ? v : null));
 
+// Field rules without defaults: a partial update must never reset fields it doesn't mention.
 const placeFields = {
   categoryId: z.uuid(),
   name: text(120).min(1, "Name is required"),
-  description: text(2000).default(""),
-  area: text(120).default(""),
-  address: text(300).default(""),
+  description: text(2000),
+  area: text(120),
+  address: text(300),
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
   phone: optionalText(40),
   website: optionalText(300),
   hours: optionalText(200),
   tip: optionalText(300),
-  isHiddenGem: z.boolean().default(false),
-  isCommunityPick: z.boolean().default(false),
+  isHiddenGem: z.boolean(),
+  isCommunityPick: z.boolean(),
 };
 
-const createSchema = z.object({ destinationId: z.uuid(), ...placeFields });
+// Defaults apply only when creating a place.
+const createSchema = z.object({
+  destinationId: z.uuid(),
+  ...placeFields,
+  description: placeFields.description.default(""),
+  area: placeFields.area.default(""),
+  address: placeFields.address.default(""),
+  isHiddenGem: placeFields.isHiddenGem.default(false),
+  isCommunityPick: placeFields.isCommunityPick.default(false),
+});
 const patchSchema = z.object(placeFields).partial().strict();
 
 export type CreatePlaceInput = z.input<typeof createSchema> & {
@@ -65,6 +76,13 @@ const snapshot = (p: PlaceRow) => ({
   phone: p.phone, website: p.website, hours: p.hours, tip: p.tip, isHiddenGem: p.isHiddenGem, isCommunityPick: p.isCommunityPick,
   mergedIntoId: p.mergedIntoId, publishedAt: p.publishedAt?.toISOString() ?? null,
 });
+
+/** Permission check done inside the service, so no caller can skip it. `destinationId` is that of the place touched. */
+function authorize(staff: StaffActor, action: Action, destinationId: string) {
+  if (!can(staff, action, { destinationId })) throw new PlacePermissionError(action, destinationId);
+}
+
+const staffAudit = (staff: StaffActor) => ({ type: "staff" as const, id: staff.id });
 
 async function lockPlace(tx: Tx, id: string): Promise<PlaceRow> {
   const [row] = await tx.select().from(places).where(eq(places.id, id)).for("update");
@@ -146,8 +164,13 @@ async function slugFor(tx: Tx, destinationId: string, destinationSlug: string, n
 export async function createPlace(input: CreatePlaceInput, actor: CreateActor): Promise<PlaceRow> {
   const { identifierFields, identifiers: extra, ...rest } = input;
   const data = parse(createSchema, rest);
-  if (actor.approve && actor.type !== "staff") throw new PlaceValidationError("Only staff can approve a place on creation");
-  const approve = Boolean(actor.approve);
+  if (actor.type !== "staff" && (actor as { approve?: boolean }).approve) throw new PlaceValidationError("Only staff can approve a place on creation");
+  const approve = actor.type === "staff" && Boolean(actor.approve);
+  if (actor.type === "staff") {
+    authorize(actor.staff, "place.edit", data.destinationId);
+    if (approve) authorize(actor.staff, "place.approve", data.destinationId);
+  }
+  const auditActor = actor.type === "staff" ? staffAudit(actor.staff) : actor;
 
   const identifiers = dedupeIdentifiers([
     ...(extra ?? []),
@@ -183,11 +206,11 @@ export async function createPlace(input: CreatePlaceInput, actor: CreateActor): 
         isCommunityPick: data.isCommunityPick,
         status: approve ? "approved" : "pending",
         publishedAt: approve ? new Date() : null,
-        createdById: actor.type === "staff" ? (actor.id ?? null) : null,
+        createdById: actor.type === "staff" ? actor.staff.id : null,
       })
       .returning();
     if (identifiers.length) await tx.insert(placeIdentifiers).values(identifiers.map((i) => ({ placeId: created.id, ...i })));
-    await writeAudit(tx, { actor, action: "place.create", entityType: "place", entityId: created.id, after: { ...snapshot(created), identifiers } });
+    await writeAudit(tx, { actor: auditActor, action: "place.create", entityType: "place", entityId: created.id, after: { ...snapshot(created), identifiers } });
     return { place: created, slugs: [destination.slug] };
   });
 
@@ -201,11 +224,12 @@ export async function createPlace(input: CreatePlaceInput, actor: CreateActor): 
  * Edits a place. Renaming regenerates the slug; if the place was already published the old slug keeps
  * working through a redirect. Changing phone or website keeps the derived identifiers in step.
  */
-export async function updatePlace(id: string, patch: UpdatePlacePatch, actor: Actor): Promise<PlaceRow> {
+export async function updatePlace(id: string, patch: UpdatePlacePatch, staff: StaffActor): Promise<PlaceRow> {
   const data = parse(patchSchema, patch);
 
   const { place, slugs, visible } = await db.transaction(async (tx) => {
     const before = await lockPlace(tx, id);
+    authorize(staff, "place.edit", before.destinationId);
     if (before.status === "merged") throw new InvalidPlaceStateError(`Place ${id} was merged into ${before.mergedIntoId}; edit the survivor`);
     const [destination] = await tx.select().from(destinations).where(eq(destinations.id, before.destinationId));
 
@@ -254,7 +278,7 @@ export async function updatePlace(id: string, patch: UpdatePlacePatch, actor: Ac
     const a = snapshot(after);
     const keys = (Object.keys(a) as (keyof typeof a)[]).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
     await writeAudit(tx, {
-      actor, action: "place.update", entityType: "place", entityId: id,
+      actor: staffAudit(staff), action: "place.update", entityType: "place", entityId: id,
       before: Object.fromEntries(keys.map((k) => [k, b[k]])),
       after: Object.fromEntries(keys.map((k) => [k, a[k]])),
     });
@@ -271,14 +295,15 @@ export async function updatePlace(id: string, patch: UpdatePlacePatch, actor: Ac
  * Publishes a pending or hidden place. Idempotent: approving an approved place changes nothing.
  * A rejected place stays rejected until it is re-opened explicitly; a merged one never comes back.
  */
-export async function approvePlace(id: string, actor: Actor): Promise<PlaceRow> {
+export async function approvePlace(id: string, staff: StaffActor): Promise<PlaceRow> {
   const { place, slugs, changed } = await db.transaction(async (tx) => {
     const before = await lockPlace(tx, id);
+    authorize(staff, "place.approve", before.destinationId);
     if (before.status === "approved") return { place: before, slugs: [], changed: false };
     if (before.status === "merged") throw new InvalidPlaceStateError(`Place ${id} was merged and cannot be approved`);
     if (before.status === "rejected") throw new InvalidPlaceStateError(`Place ${id} was rejected; re-open it before approving`);
     const [after] = await tx.update(places).set({ status: "approved", publishedAt: before.publishedAt ?? new Date() }).where(eq(places.id, id)).returning();
-    await writeAudit(tx, { actor, action: "place.approve", entityType: "place", entityId: id, before: { status: before.status }, after: { status: "approved" } });
+    await writeAudit(tx, { actor: staffAudit(staff), action: "place.approve", entityType: "place", entityId: id, before: { status: before.status }, after: { status: "approved" } });
     return { place: after, slugs: await destinationSlugs(tx, [after.destinationId]), changed: true };
   });
   if (changed) revalidatePublicData(slugs);
@@ -286,13 +311,57 @@ export async function approvePlace(id: string, actor: Actor): Promise<PlaceRow> 
 }
 
 /** Declines a pending place. Idempotent. Published places are hidden/edited, not rejected. */
-export async function rejectPlace(id: string, actor: Actor, reason?: string): Promise<PlaceRow> {
+export async function rejectPlace(id: string, staff: StaffActor, reason?: string): Promise<PlaceRow> {
   return db.transaction(async (tx) => {
     const before = await lockPlace(tx, id);
+    authorize(staff, "place.approve", before.destinationId);
     if (before.status === "rejected") return before;
     if (before.status !== "pending") throw new InvalidPlaceStateError(`Only pending places can be rejected; place ${id} is ${before.status}`);
     const [after] = await tx.update(places).set({ status: "rejected" }).where(eq(places.id, id)).returning();
-    await writeAudit(tx, { actor, action: "place.reject", entityType: "place", entityId: id, before: { status: "pending" }, after: { status: "rejected", reason: reason ?? null } });
+    await writeAudit(tx, { actor: staffAudit(staff), action: "place.reject", entityType: "place", entityId: id, before: { status: "pending" }, after: { status: "rejected", reason: reason ?? null } });
+    return after;
+  });
+}
+
+/** Takes an approved place off the public site (it keeps its URL, photos and plan items). Idempotent. */
+export async function hidePlace(id: string, staff: StaffActor, reason?: string): Promise<PlaceRow> {
+  const { place, slugs, changed } = await db.transaction(async (tx) => {
+    const before = await lockPlace(tx, id);
+    authorize(staff, "place.approve", before.destinationId);
+    if (before.status === "hidden") return { place: before, slugs: [], changed: false };
+    if (before.status !== "approved") throw new InvalidPlaceStateError(`Only approved places can be hidden; place ${id} is ${before.status}`);
+    const [after] = await tx.update(places).set({ status: "hidden" }).where(eq(places.id, id)).returning();
+    await writeAudit(tx, { actor: staffAudit(staff), action: "place.hide", entityType: "place", entityId: id, before: { status: "approved" }, after: { status: "hidden", reason: reason ?? null } });
+    return { place: after, slugs: await destinationSlugs(tx, [after.destinationId]), changed: true };
+  });
+  if (changed) revalidatePublicData(slugs);
+  return place;
+}
+
+/** Puts a hidden place back on the public site. Idempotent for approved places. */
+export async function unhidePlace(id: string, staff: StaffActor): Promise<PlaceRow> {
+  const { place, slugs, changed } = await db.transaction(async (tx) => {
+    const before = await lockPlace(tx, id);
+    authorize(staff, "place.approve", before.destinationId);
+    if (before.status === "approved") return { place: before, slugs: [], changed: false };
+    if (before.status !== "hidden") throw new InvalidPlaceStateError(`Only hidden places can be unhidden; place ${id} is ${before.status}`);
+    const [after] = await tx.update(places).set({ status: "approved", publishedAt: before.publishedAt ?? new Date() }).where(eq(places.id, id)).returning();
+    await writeAudit(tx, { actor: staffAudit(staff), action: "place.unhide", entityType: "place", entityId: id, before: { status: "hidden" }, after: { status: "approved" } });
+    return { place: after, slugs: await destinationSlugs(tx, [after.destinationId]), changed: true };
+  });
+  if (changed) revalidatePublicData(slugs);
+  return place;
+}
+
+/** Moves a rejected place back to pending so it can be reviewed again. Idempotent for pending places. */
+export async function reopenPlace(id: string, staff: StaffActor): Promise<PlaceRow> {
+  return db.transaction(async (tx) => {
+    const before = await lockPlace(tx, id);
+    authorize(staff, "place.approve", before.destinationId);
+    if (before.status === "pending") return before;
+    if (before.status !== "rejected") throw new InvalidPlaceStateError(`Only rejected places can be re-opened; place ${id} is ${before.status}`);
+    const [after] = await tx.update(places).set({ status: "pending" }).where(eq(places.id, id)).returning();
+    await writeAudit(tx, { actor: staffAudit(staff), action: "place.reopen", entityType: "place", entityId: id, before: { status: "rejected" }, after: { status: "pending" } });
     return after;
   });
 }
@@ -303,7 +372,7 @@ export async function rejectPlace(id: string, actor: Actor, reason?: string): Pr
  * Folds a duplicate (`sourceId`) into the surviving place (`targetId`): photos, identifiers and plan items
  * move over, the source URL redirects to the target and the source becomes `merged`.
  */
-export async function mergePlaces(sourceId: string, targetId: string, actor: Actor): Promise<PlaceRow> {
+export async function mergePlaces(sourceId: string, targetId: string, staff: StaffActor): Promise<PlaceRow> {
   if (sourceId === targetId) throw new InvalidPlaceStateError("A place cannot be merged into itself");
 
   const { target, slugs } = await db.transaction(async (tx) => {
@@ -313,6 +382,8 @@ export async function mergePlaces(sourceId: string, targetId: string, actor: Act
     for (const id of [first, second]) locked.set(id, await lockPlace(tx, id));
     const source = locked.get(sourceId)!;
     const target = locked.get(targetId)!;
+    authorize(staff, "place.approve", source.destinationId);
+    authorize(staff, "place.approve", target.destinationId);
     if (source.status === "merged") throw new InvalidPlaceStateError(`Place ${sourceId} is already merged`);
     if (target.status === "merged" || target.status === "rejected") throw new InvalidPlaceStateError(`Cannot merge into a ${target.status} place`);
     // Never send visitors from a live URL to a page that is not public.
@@ -356,7 +427,7 @@ export async function mergePlaces(sourceId: string, targetId: string, actor: Act
     await tx.update(places).set({ status: "merged", mergedIntoId: targetId }).where(eq(places.id, sourceId));
 
     await writeAudit(tx, {
-      actor, action: "place.merge", entityType: "place", entityId: sourceId,
+      actor: staffAudit(staff), action: "place.merge", entityType: "place", entityId: sourceId,
       before: { status: source.status, slug: source.slug },
       after: {
         status: "merged", mergedIntoId: targetId,

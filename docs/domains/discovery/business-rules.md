@@ -15,19 +15,21 @@
 | BR-11 | During `next build` only, a failed or slow (>8 s) query degrades to an empty result with a warning; at runtime it throws. | `read()` in `lib/data` | Docker image builds have no DB; outages must not be cached as "empty". Test "build without a usable database". |
 | BR-12 | `generateStaticParams` never returns an empty list: with nothing to prerender it returns one `__placeholder__` param, whose page 404s. | `listDestinationParams`, `listPlaceParams`, `PLACEHOLDER_PARAM` | Cache Components rejects an empty `generateStaticParams`. |
 | BR-13 | Photo credits are always shown on the place page, linked to the source page when known. | `[city]/[place]/page.tsx` | Photo rights / attribution (plan §2). |
+| BR-14 | An old place URL (renamed or merged place) answers with a permanent redirect to the place's current `/<destination>/<slug>`, also when a merge moved it to another destination. Only published places in active destinations are redirect targets. | `getPlaceRedirect` in `lib/data`, `permanentRedirect` in `[city]/[place]/page.tsx` | Old links and saved plans keep working. |
+| BR-15 | Destination and category admin changes expire the public cache like place changes: a destination change its own tag (old and new slug on a rename), a category change every destination plus `categories`. | `revalidatePublicData` in the admin actions | Activation, hiding and renames show at once. |
 
 ## Edge cases
 
-- **Renamed or merged place**: old URL 404s (redirects written, not served). Plans in localStorage keep the old slug, so their links 404 too.
-- **Changed destination slug**: every old URL under it 404s; no redirect exists.
-- **Destination/category admin edits** (activate, hide, rename, tagline) are not pushed to the public cache; visible after `cacheLife` expiry. Categories can lag by hours.
+- **Renamed or merged place**: the old URL redirects (BR-14), so links that keep the old slug still work. Plan stops are matched by place id, not slug; see trip-plans for how merged stops behave.
+- **Changed destination slug**: every old URL under it 404s; no destination-level redirect exists.
+- **Direct SQL and the seed** don't expire the public cache; visible after `cacheLife` expiry (categories can lag by hours).
 - **`__placeholder__`** is a real path in the build output; `/__placeholder__` and `/__placeholder__/__placeholder__` return 404. If a destination were ever slugged `__placeholder__` it would be invalid anyway (`slugSchema` forbids underscores).
 - **Build against an empty DB** prerenders a thin shell; real pages fill in on first request. A build against a DB that is up but slow (>8 s) also falls back silently, with only a `console.warn`.
 - **Near me ships every approved place** in the page payload. Fine at sample scale; needs a server-side nearby query as the dataset grows. If the visitor is >60 km from every place they see "Nothing within 60 km yet".
 - **Geolocation** needs HTTPS (or localhost); on plain HTTP in production the browser refuses and the visitor gets the "couldn't get your location" message.
-- **Empty `area`** renders "Café · " on cards and ", Siargao" on the place page.
-- **Category outside the launch list** (created in admin): `CategoryIcon` has no icon for it and would render an undefined component in photo placeholders; `categoryName` shows the raw slug.
-- **Branding**: the UI still says "wtglg" (header wordmark, page titles, manifest), and every page shows the "Preview with sample data" footer from `web/src/app/layout.tsx`.
+- **Empty `area`** is left out: cards show only the category, the place page only the destination.
+- **Category outside the launch list** (created in admin): `CategoryIcon` falls back to a map-pin icon; labels use the database name where the data layer supplies it (`placeCategoryName`), otherwise a readable form of the slug.
+- **Branding**: the UI says "wtggrlg" (header wordmark, manifest, footer in `web/src/app/layout.tsx`); only internal names (the `wtglg.v2` localStorage key, the repo) keep the old name.
 
 ## Known gaps / planned
 
@@ -35,7 +37,6 @@
 - Collage-style place cards (UI backlog 2026-12-25): one main photo plus small previews, replacing the single cover in the feed.
 - Map view (MapLibre, optional in MVP); top picks and recent photos sections (data functions exist, unused).
 - Service worker for an installable, cached shell (manifest only today).
-- Redirect route for `slug_redirects`.
 
 ## Open questions
 

@@ -4,13 +4,13 @@
 
 ```mermaid
 sequenceDiagram
-  participant C as Caller (admin form / queue, future)
+  participant C as Caller (admin create form / suggest a place)
   participant F as findMatches
   participant DB as Postgres
   participant SM as scoreMatch (JS)
   C->>F: name, lat, lng, address?, destinationId?, identifiers / identifierFields, excludePlaceId?
   F->>F: normalizeName, normalizeAddress, identifiersFromFields
-  F->>DB: SELECT places WHERE status NOT IN (merged, rejected) AND (\n  id IN identifier hits\n  OR ST_DWithin(location, point, 500 m)\n  OR (same destination AND name % q AND similarity >= 0.5)) LIMIT 50
+  F->>DB: SELECT places WHERE status NOT IN (merged, rejected) AND (\n  id IN identifier hits\n  OR ST_DWithin(location, point, 500 m)\n  OR (same destination AND name % q AND similarity >= 0.5))\n  ORDER BY identifier hit, similarity desc, distance LIMIT 50
   F->>DB: SELECT place_identifiers for those places
   loop each candidate
     F->>SM: fingerprint(candidate) vs fingerprint(existing)
@@ -31,7 +31,7 @@ sequenceDiagram
    - Name/address similarity: trigram similarity, same recipe as `pg_trgm`.
 3. Same name (≥ 0.6) within 150 m → floored at **0.85**.
 4. More than 500 m apart and different name (< 0.6) → capped at **0.3** (so never reported).
-5. Reported if ≥ 0.35; "likely duplicate" warning threshold is 0.75 (`LIKELY_DUPLICATE`, for the UI).
+5. Reported if ≥ 0.35. `LIKELY_DUPLICATE` (0.75) is exported but no screen uses it yet: the admin form shows every candidate with its percentage and highlights identifier collisions ("saving will be refused").
 
 ## 2. Exact identifier collision on write
 
@@ -77,4 +77,4 @@ sequenceDiagram
 | Rename back to a slug that is this place's redirect | Delete that redirect row |
 | Merge source → target | Repoint all redirects of source to target; upsert `(source destination, source.slug) → target` |
 
-**Nothing reads `slug_redirects` yet.** `/[city]/[place]` calls `getPlace(city, slug)`, which matches only `places.slug` of approved places, so an old slug 404s. Intended behaviour (not built): on miss, look up `slug_redirects` by `(destination, old_slug)` and permanently redirect to the target's current `/<destination>/<slug>`.
+**Reading redirects.** `/[city]/[place]` calls `getPlace(city, slug)`; on a miss it calls `getPlaceRedirect(city, slug)` (`web/src/lib/data/index.ts`), which looks up `slug_redirects` by `(destination, old_slug)` and returns the target's current destination slug and slug, only if the target is approved and its destination active. The page then answers with `permanentRedirect` (HTTP 308) to `/<destination>/<slug>`, which also covers merges into another destination. The lookup is cached (`cacheLife("minutes")`) with the old and the target destination's tags.

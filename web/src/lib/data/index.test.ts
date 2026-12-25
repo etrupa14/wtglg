@@ -12,6 +12,7 @@ import {
   getDestination,
   getPlace,
   getPlaceRedirect,
+  getPlacesByRefs,
   listCategories,
   listDestinationParams,
   listDestinations,
@@ -124,6 +125,22 @@ describe("visitor data access (database)", () => {
     expect(p.photos.map((ph) => ph.ratio)).toEqual([0.75, 0.5]);
     expect(p.photos[1]).toMatchObject({ credit: "B (CC0)", sourceUrl: "https://example.test/page", status: "approved" });
     expect((await getPlace(S.live, "no-photo"))!.photos).toEqual([]);
+  });
+
+  it("resolves many place refs at once, in order, public places only", async () => {
+    const refs = [
+      { destinationSlug: S.live, slug: "no-photo" },
+      { destinationSlug: S.live, slug: "visible" },
+      { destinationSlug: S.live, slug: "pending-one" },
+      { destinationSlug: S.off, slug: "in-inactive" },
+      { destinationSlug: S.empty, slug: "visible" }, // right slug, wrong destination
+      { destinationSlug: S.live, slug: "no-photo" }, // duplicate
+      { destinationSlug: "nope", slug: "nope" },
+    ];
+    const found = await getPlacesByRefs(refs);
+    expect(found.map((p) => p.slug)).toEqual(["no-photo", "visible"]);
+    expect(found[1].photos.map((ph) => ph.src)).toEqual(["https://example.test/cover.jpg", "https://example.test/second.jpg"]);
+    expect(await getPlacesByRefs([])).toEqual([]);
   });
 
   it("puts places with photos before places without", async () => {

@@ -28,16 +28,16 @@ sequenceDiagram
   V->>P: GET /siargao/bahay-kape
   P->>D: getDestination + getPlace
   P->>D: listPlaces("siargao") for Nearby (4 nearest by haversine)
-  P-->>V: photos, info, Nearby, Navigate + Add to plan
+  P-->>V: photos, info, Nearby, Navigate + Add to plan, Add a photo, Suggest an edit
   V->>V: Navigate -> google.com/maps/dir/?api=1&destination=lat,lng (new tab)
-  V->>V: Add to plan -> localStorage plan "Siargao trip" + toast
+  V->>V: Add to plan -> localStorage plan "Siargao trip" + toast (synced to the server in the background)
 ```
 
 ## 2. Cache and revalidation
 
 ```mermaid
 sequenceDiagram
-  participant Staff as Place service (approve / edit approved / merge / create+approve)
+  participant Staff as Place / photo service, destination / category admin action
   participant DB as Postgres
   participant R as revalidatePublicData
   participant Cache as Next cache (tags)
@@ -45,13 +45,15 @@ sequenceDiagram
   Staff->>DB: COMMIT
   Staff->>R: [destination slugs]
   R->>Cache: revalidateTag("places", {expire: 0})
+  R->>Cache: revalidateTag("categories", {expire: 0})
   R->>Cache: revalidateTag("destination:<slug>", {expire: 0})
   Page->>Cache: next request: miss -> re-run query -> cache again
 ```
 
 - Tags: `places` covers cross-destination lists (home, near me, place params); `destination:<slug>` covers one destination's page, places and detail pages.
 - `expire: 0` means the next request sees the change (read-your-own-writes), not stale-while-revalidate.
-- Paths that **don't** revalidate public tags: destination and category admin actions, seed script, direct SQL. Those rely on `cacheLife` expiry.
+- Callers: the place service (approve, edit approved, merge, create+approve), the photo service (status, cover), destination actions (the destination's tag, and the old slug's on a rename) and category actions (every destination).
+- Paths that **don't** revalidate public tags: seed script, direct SQL. Those rely on `cacheLife` expiry.
 
 ## 3. Build without a database
 

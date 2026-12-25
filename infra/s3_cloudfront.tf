@@ -39,8 +39,25 @@ resource "aws_s3_bucket_cors_configuration" "photos" {
   }
 }
 
-resource "aws_s3_bucket_lifecycle_configuration" "photos" {
+# Versioning: an overwritten or deleted object can be restored for a while.
+resource "aws_s3_bucket_versioning" "photos" {
   bucket = aws_s3_bucket.photos.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "photos" {
+  bucket     = aws_s3_bucket.photos.id
+  depends_on = [aws_s3_bucket_versioning.photos]
+  rule {
+    id     = "expire-old-versions"
+    status = "Enabled"
+    filter {}
+    noncurrent_version_expiration {
+      noncurrent_days = 30
+    }
+  }
   rule {
     id     = "abort-incomplete-uploads"
     status = "Enabled"
@@ -147,14 +164,26 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "backups" {
   }
 }
 
-resource "aws_s3_bucket_lifecycle_configuration" "backups" {
+resource "aws_s3_bucket_versioning" "backups" {
   bucket = aws_s3_bucket.backups.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "backups" {
+  bucket     = aws_s3_bucket.backups.id
+  depends_on = [aws_s3_bucket_versioning.backups]
   rule {
     id     = "expire-old-dumps"
     status = "Enabled"
     filter {}
     expiration {
       days = var.backup_retention_days
+    }
+    # A dump overwritten or deleted by a compromised app stays recoverable for 14 days.
+    noncurrent_version_expiration {
+      noncurrent_days = 14
     }
     abort_incomplete_multipart_upload {
       days_after_initiation = 1

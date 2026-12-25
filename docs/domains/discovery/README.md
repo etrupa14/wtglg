@@ -1,6 +1,6 @@
 # Discovery
 
-> The visitor side of wtggrlg ("Where to go, get ready, let's go"): one question on the home screen — "Where to?" — then a photo-first feed of approved places in that destination, a category filter, a place page with photos, details, Navigate (Google Maps) and Add to plan, and a "Near me" list sorted by distance. No login. Visitors only ever see **approved** places in **active** destinations. Pages are prerendered and cached, and refreshed on demand when staff change something public.
+> The visitor side of wtggrlg ("Where to go, get ready, let's go"): one question on the home screen — "Where to?" — then a photo-first feed of approved places in that destination, a category filter, a place page with photos, details, Navigate (Google Maps), Add to plan, "Add a photo" and "Suggest an edit or report a problem", and a "Near me" list sorted by distance. No login. Visitors only ever see **approved** places in **active** destinations. Pages are prerendered and cached, and refreshed on demand when staff change something public.
 
 ## Status
 
@@ -15,14 +15,15 @@
 | M3 | First deploy to AWS | 📋 Planned (see deploy domains) |
 | _(later)_ | Address search / geocoding in "City or address" | 📋 Planned — input says "We don't search addresses yet" |
 | _(UI backlog 2026-12-25)_ | Collage-style place cards (main photo + small previews, like an album post) | 📋 Planned |
-| _(gap)_ | Serve `slug_redirects` for renamed/merged places | ❌ Not implemented |
+| M4 / M6 | Place page contributions: "Add a photo" (`AddPhoto`), "Suggest an edit or report a problem" (`SuggestEditLink`), "Community pick" tag; header link to `/suggest` (`AppHeader`). Flows live in the photos and community-submissions domains | ✅ Live |
+| _(no ticket)_ | Old place URLs (renamed/merged places) redirect permanently via `slug_redirects` (`getPlaceRedirect`) | ✅ Live (DB tests) |
 | _(gap)_ | Map view (MapLibre), "top picks" and "recent photos" sections | ❌ Not implemented (`listTopPicks`, `listRecentPhotos` exist, no page uses them) |
 
 ## Apps involved
 
 | App | Role in this feature |
 |---|---|
-| `web/` public routes (`/`, `/[city]`, `/[city]/[place]`, `/near`) | Server components read cached data; small client components for search, filters, geolocation and plan buttons |
+| `web/` public routes (`/`, `/[city]`, `/[city]/[place]`, `/near`) | Server components read cached data; small client components for search, filters, geolocation, plan buttons and "Add a photo" |
 | Postgres + PostGIS | Approved places, photos, destinations, categories |
 | Google Maps (URL only) | Navigate hand-off, no API key |
 

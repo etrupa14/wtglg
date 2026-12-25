@@ -45,6 +45,28 @@ describe("processImage", () => {
     expect(out.placeholder).toMatch(/^data:image\/webp;base64,/);
   });
 
+  it("accepts jpeg, png and webp only", async () => {
+    const png = await sharp({ create: { width: 100, height: 100, channels: 3, background: "#fff" } }).png().toBuffer();
+    const webp = await sharp({ create: { width: 100, height: 100, channels: 3, background: "#fff" } }).webp().toBuffer();
+    expect((await processImage(png)).width).toBe(100);
+    expect((await processImage(webp)).width).toBe(100);
+    for (const buf of [
+      await sharp({ create: { width: 100, height: 100, channels: 3, background: "#fff" } }).gif().toBuffer(),
+      await sharp({ create: { width: 100, height: 100, channels: 3, background: "#fff" } }).tiff().toBuffer(),
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>'),
+    ]) {
+      await expect(processImage(buf)).rejects.toThrow(/unsupported image format/i);
+    }
+  });
+
+  it("refuses images over the pixel limit (decompression bombs)", async () => {
+    const bomb = await sharp({ create: { width: 6500, height: 6500, channels: 3, background: "#000" } }).png({ compressionLevel: 9 }).toBuffer();
+    expect(bomb.length).toBeLessThan(1_000_000); // tiny on the wire, 42 megapixels once decoded
+    await expect(processImage(bomb)).rejects.toThrow(/pixel/i);
+    const ok = await sharp({ create: { width: 5000, height: 5000, channels: 3, background: "#000" } }).png().toBuffer();
+    expect((await processImage(ok)).width).toBe(5000);
+  });
+
   it("rejects non-images", async () => {
     await expect(processImage(Buffer.from("not an image"))).rejects.toThrow();
   });

@@ -1,38 +1,43 @@
 # Trip plans
 
-> Visitors collect places into a plan for a destination ("Siargao trip"), reorder the stops, and open the whole route in Google Maps — without logging in. Plans can be shared by link; the person opening it can save a copy to their own plans. Today plans live only in the visitor's browser (localStorage); server-side plans with share tokens are planned for M5.
+> Visitors collect places into a plan for a destination ("Siargao trip"), reorder the stops (drag or up/down), add a note per stop, and open the whole route in Google Maps — without logging in. Plans are offline-first: they are edited in the browser (localStorage `wtglg.v2`) and synced to the server in the background, owned by the visitor's anonymous guest cookie. Each server plan has a short share link `/p/<token>`; the person opening it can save a copy to their own plans.
 
 ## Status
 
 | Ticket | Description | Status |
 |---|---|---|
-| _(no ticket)_ | Add/remove a place to the destination's plan (heart/"+" on cards, "Add to plan" on the place page) | ✅ Live (browser only) |
-| _(no ticket)_ | My plans list, plan detail: rename, reorder (up/down), remove, delete | ✅ Live (browser only) |
-| _(no ticket)_ | Google Maps route link in plan order, split at 9 waypoints | ✅ Live |
-| _(no ticket)_ | Share link (stops in the query string) + "Save to my plans" | ✅ Live |
-| _(no ticket)_ M5 | Server-stored plans (`plans`, `plan_items` tables) owned by a guest, `share_token` links at `/p/<token>` | 📋 Planned (tables exist, unused) |
-| _(no ticket)_ | Drag-and-drop ordering (plan says drag-and-drop; UI uses up/down buttons) | ❌ Not implemented |
-| _(later)_ | Route optimisation, offline plans, per-stop notes | 📋 Planned |
+| _(no ticket)_ | Add/remove a place to the destination's plan (heart/"+" on cards, "Add to plan" on the place page) | ✅ Live |
+| _(no ticket)_ | My plans list, plan detail: rename, reorder, remove, delete | ✅ Live |
+| _(no ticket)_ | Drag-and-drop reorder plus up/down buttons (keyboard and touch) | ✅ Live |
+| _(no ticket)_ | Per-stop notes (max 280 chars), straight-line distance per leg and in total | ✅ Live |
+| _(no ticket)_ | Google Maps route link in plan order, split at 9 waypoints; every route part linked | ✅ Live |
+| _(no ticket)_ M5 | Background sync to `plans`/`plan_items`, owned by the guest cookie; last write wins per plan; plans come back after localStorage is cleared (same browser cookie) | ✅ Live |
+| _(no ticket)_ M5 | Share tokens: `/p/<token>` read-only page with notes and "Save to my plans" | ✅ Live |
+| _(no ticket)_ M5 | Storage migration `wtglg.v1` → `wtglg.v2`; legacy `pl_<slug>` stops resolved to real place ids on first sync | ✅ Live |
+| _(no ticket)_ | Old query-string share links (`/plans/shared?name=&stops=`) still work; used as the offline fallback link | ✅ Live |
+| _(later)_ | Route optimisation, accounts claiming guest plans, cross-device sync | 📋 Planned |
 
 ## Apps involved
 
 | App | Role in this feature |
 |---|---|
-| `web` (client components) | localStorage store, add/remove buttons, My plans, plan detail |
-| `web` (server components) | Shared-plan page resolves `destination/slug` stops from the database |
+| `web` (client components) | localStorage store (`wtglg.v2`), background sync, add/remove buttons, My plans, plan detail |
+| `web` (Server Action) | `syncPlansAction` in `web/src/app/plans/actions.ts`: deletes, upserts, returns the guest's plans |
+| `web` (server components) | `/p/[token]` (shared plan by token), `/plans/shared` (legacy query-string link) |
+| Postgres | `plans`, `plan_items` (owned by `guests`) |
 | Google Maps | Navigation and routes via URL hand-off (no API key) |
 
 ## Docs
 
 - [Architecture](./architecture.md) — component map and file locations
-- [Data flow](./data-flow.md) — add, edit, route, share, copy
+- [Data flow](./data-flow.md) — add, edit, sync, route, share, copy
 - [Roles](./roles.md) — what visitors and staff can do
-- [Business rules](./business-rules.md) — rules, edge cases, decisions
-- [Troubleshooting](./troubleshooting.md) — legacy `pl_*` items and other failure modes
+- [Business rules](./business-rules.md) — rules, limits, edge cases, known gaps
+- [Troubleshooting](./troubleshooting.md) — sync, share and legacy-data failure modes
 
 ## Related domains
 
-- [guest-sessions](../guest-sessions/README.md) — plans belong to the anonymous guest (today: a guest id in localStorage)
+- [guest-sessions](../guest-sessions/README.md) — plans on the server belong to the anonymous guest (`wtg_guest` cookie)
 - [discovery](../discovery/README.md) — place cards and place pages host the add buttons
-- [places](../places/README.md) — plan items point at places; shared links resolve by destination + slug
+- [places](../places/README.md) — plan items point at places; only approved places are kept and shown
 - [cities](../cities/README.md) — one default plan per destination

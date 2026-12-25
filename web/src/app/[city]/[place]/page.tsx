@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { ArrowLeft, Clock, Gem, Lightbulb, MapPin, Users } from "lucide-react";
+import { AddPhoto } from "./AddPhoto";
 import { PhotoView } from "@/components/PhotoView";
 import { PlaceActions } from "@/components/PlaceActions";
+import { SuggestEditLink } from "@/components/SuggestEditLink";
 import { PlaceCard } from "@/components/PlaceCard";
 import { toPlanItem } from "@/components/plan-item";
 import { getDestination, getPlace, getPlaceRedirect, listPlaceParams, listPlaces, placeCategoryName } from "@/lib/data";
@@ -59,6 +61,8 @@ export default async function PlacePage({ params }: PageProps<"/[city]/[place]">
           ))}
         </div>
 
+        <AddPhoto placeId={place.id} placeName={place.name} />
+
         <div className="place-text">
           <h1 className="place-title">{place.name}</h1>
           <p className="place-line">{[placeCategoryName(place), [place.area, destination.name].filter(Boolean).join(", ")].join(" · ")}</p>
@@ -68,10 +72,14 @@ export default async function PlacePage({ params }: PageProps<"/[city]/[place]">
           <p className="place-desc">{place.description}</p>
 
           <ul className="info-list">
-            <li><MapPin aria-hidden /><span>{place.address}</span></li>
+            {place.address && <li><MapPin aria-hidden /><span>{place.address}</span></li>}
             {place.hours && <li><Clock aria-hidden /><span>{place.hours}</span></li>}
             {place.tip && <li><Lightbulb aria-hidden /><span>{place.tip}</span></li>}
           </ul>
+
+          <p className="place-suggest">
+            <SuggestEditLink destinationSlug={destination.slug} slug={place.slug} />
+          </p>
 
           {nearby.length > 0 && (
             <>

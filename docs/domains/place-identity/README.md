@@ -10,9 +10,10 @@
 | M2 | Identifier parsers: Facebook, Instagram, Threads, website, phone (E.164), Google place ID; free-text extraction (`identifiers.ts`) | ✅ Live (unit tested) |
 | M2 | Match scoring (`match.ts`) and DB candidate search `findMatches` (`web/src/lib/places/matches.ts`) | ✅ Live (unit + DB tested) |
 | M2 | Hard block on exact identifier collision; slug redirects on rename/merge (`web/src/lib/places/service.ts`) | ✅ Live (DB tested) |
-| M2 | Live duplicate check in the admin place form | ❌ Not implemented (no Places admin UI) |
-| _(gap)_ | Route that serves `slug_redirects` (301 old slug → current URL) | ❌ Not implemented |
-| M6 / M7 | Store `match_candidates` on submissions; `extractIdentifiers` on pasted social posts | 📋 Planned |
+| M2 | Live duplicate check in the admin place form (`checkDuplicates` → `findMatches`, debounced, create only; identifier collisions flagged before saving) | ✅ Live (action tests) |
+| _(no ticket)_ | Place page follows `slug_redirects`: permanent redirect (308) from an old slug to the current URL (`getPlaceRedirect`) | ✅ Live (DB tests) |
+| M6 | Suggested places: `extractIdentifiers` on the visitor's links, `findMatches` stored as `submissions.match_candidates`, shown in the queue with merge | ✅ Live |
+| M7 | `extractIdentifiers` on a pasted public link during import (paste-a-link only, see [source-ingestion](../source-ingestion/README.md)) | 📋 Planned |
 
 ## Apps involved
 
@@ -34,4 +35,5 @@
 - [places](../places/README.md) — every create/update/merge runs identity
 - [cities](../cities/README.md) — the destination slug scopes place slugs and is stripped from them
 - [discovery](../discovery/README.md) — public URLs `/<destination>/<place-slug>`
-- moderation, community-submissions, source-ingestion — future consumers of `findMatches` and `extractIdentifiers`
+- [community-submissions](../community-submissions/README.md), [moderation](../moderation/README.md) — store and show duplicate candidates for suggested places
+- [source-ingestion](../source-ingestion/README.md) — planned consumer of `extractIdentifiers` (M7)

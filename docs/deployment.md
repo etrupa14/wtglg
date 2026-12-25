@@ -14,19 +14,21 @@ Detailed runbooks (keep these as the source of truth for commands):
 |---|---|---|
 | App (Next.js standalone, arm64) | Container `web` on one EC2 `t4g.small` (2 GB, Graviton) | `web/Dockerfile` (target `runner`), `deploy/compose.prod.yaml` |
 | Database (Postgres 17 + PostGIS) | Container `db` on the same instance, data on the encrypted root volume | `deploy/compose.prod.yaml` |
-| HTTPS | Container `caddy`, automatic Let's Encrypt certificate for `SITE_DOMAIN` | `deploy/Caddyfile` |
+| HTTPS | Container `caddy`, automatic Let's Encrypt certificate for `SITE_DOMAIN`; adds the security headers and sets `X-Forwarded-For` for the app | `deploy/Caddyfile` |
 | Migrations | One-off container from the `migrate` image, run by every deploy | `web/Dockerfile` (target `migrate`), `deploy/deploy.sh` |
-| Photos | Private S3 bucket; CloudFront serves `public/*` (processed images) | `infra/s3_cloudfront.tf` |
+| Photos | Private, versioned S3 bucket (old object versions kept 30 days); CloudFront serves `public/*`, which holds only approved photos' variants | `infra/s3_cloudfront.tf` |
 | Email | Amazon SES over SMTP | `infra/ses_budgets.tf` (domain identity + DKIM) |
-| Backups | Nightly `pg_dump` at 03:00 Philippine time to an S3 bucket, expired after 30 days | `deploy/backup.sh`, `deploy/bootstrap.sh`, `infra/s3_cloudfront.tf` |
+| Backups | Nightly `pg_dump` at 03:00 Philippine time to a versioned S3 bucket, expired after 30 days; an overwritten or deleted dump stays recoverable for 14 days | `deploy/backup.sh`, `deploy/bootstrap.sh`, `infra/s3_cloudfront.tf` |
 | Cost alarm | AWS Budgets email at $1 and $10 actual spend | `infra/ses_budgets.tf` |
 | Access | SSM Session Manager (no SSH); GitHub deploys via OIDC role; the instance role grants S3 and SES | `infra/iam.tf`, `infra/ec2.tf` |
 | Images | GHCR: `ghcr.io/<owner>/wtglg-web` and `wtglg-migrate`, tags `sha-<7>` and `latest` | `.github/workflows/deploy.yml` |
 
 **Deploy flow:** push to `main` → `CI` passes → `Deploy` builds the arm64 images and pushes them to GHCR → the job waits for
 approval in the GitHub `production` environment → assumes the AWS deploy role (OIDC) → SSM Run Command on the instance
-copies the `deploy/` files to `/opt/wtglg` and runs `deploy.sh` → pull images, start `db`, run migrations,
-`up -d`, health check `/api/health` through Caddy. Rollback = run `deploy.sh` with an older `sha-` tag.
+copies the `deploy/` files to `/opt/wtglg` and runs `deploy.sh` → `chmod 600 .env`, pull images, start `db`, run
+migrations, `up -d`, health check `/api/health` through Caddy (it answers only `{"ok":true}` or, with HTTP 503,
+`{"ok":false}`). A manual run (Actions → Deploy → Run workflow) builds only when started from `main`. Rollback = run
+`deploy.sh` with an older `sha-` tag.
 
 **Region:** `ap-northeast-1` (Tokyo) — decided 2026-12-25. Singapore (`ap-southeast-1`) is closer to the Philippines, but the owner's AWS account (new AWS experience) sits in an organization whose policy only allows Tokyo; EC2 and SSM calls in Singapore and US East are denied. Pages from Tokyo are slightly slower for PH visitors; photos come through CloudFront's edge locations, so they aren't affected. Revisit if the account restriction is lifted.
 The owner's AWS CLI profile `wtggrlg` uses the same region. Keep it consistent in `terraform.tfvars` (`region`), the
@@ -60,12 +62,13 @@ Work through these in order. Steps marked **(planned)** depend on decisions not 
      an identity; before inviting moderators, request production access (SES console → Account dashboard).
    - Create SMTP credentials in the SES console (SMTP settings). They go into `SMTP_USER` / `SMTP_PASSWORD` on the server.
      (Terraform can create them with `create_ses_smtp_user = true`, but the secret then lands in Terraform state.)
-5. **GitHub**
-   - Settings → Environments → `production`: add required reviewers, restrict to `main`.
+5. **GitHub** (see [Security and repository settings](#security-and-repository-settings))
+   - Settings → Environments → `production`: add the owner as required reviewer, limit deployment branches to `main`.
    - Settings → Secrets and variables → Actions → **Variables** (no secrets needed):
      `AWS_DEPLOY_ROLE_ARN` (output `github_deploy_role_arn`), `AWS_REGION`, `EC2_INSTANCE_ID` (output `instance_id`).
      For a **private** repo also `BUILD_RUNNER=ubuntu-latest` (the default native arm64 runner is free only for public repos).
-   - Branch protection on `main`: require the `CI` checks.
+   - Protect `main` with a branch ruleset: changes through pull requests, `CI` checks required.
+   - Settings → Actions → General: require approval for workflow runs from outside collaborators.
    - Run CI once on GitHub and fix anything that only fails there.
 6. **GHCR visibility**
    - After the first image build, either make the `wtglg-web` and `wtglg-migrate` packages public (they contain no
@@ -73,9 +76,11 @@ Work through these in order. Steps marked **(planned)** depend on decisions not 
      `/opt/wtglg/ghcr.token` (chmod 600) on the instance.
 7. **Server `.env`**
    - `aws ssm start-session --target <instance_id>`, then as root create `/opt/wtglg/.env` from `deploy/.env.example`
-     and `chmod 600` it. Set `SITE_DOMAIN`, `APP_URL`, `BETTER_AUTH_URL`, a random `POSTGRES_PASSWORD` and
-     `BETTER_AUTH_SECRET` (`openssl rand -base64 32`), `ADMIN_EMAIL`, the SES values, `S3_BUCKET` and
-     `PHOTO_PUBLIC_BASE_URL` (Terraform outputs).
+     and `chmod 600` it (`deploy.sh` also re-applies `chmod 600` on every deploy). Set `SITE_DOMAIN`, `APP_URL`,
+     `BETTER_AUTH_URL` (must be `https://...`), a random `POSTGRES_PASSWORD` and `BETTER_AUTH_SECRET`
+     (`openssl rand -base64 32`; at least 32 characters, not the `change-me` placeholder), `ADMIN_EMAIL`, the SES values,
+     `S3_BUCKET` and `PHOTO_PUBLIC_BASE_URL` (Terraform outputs). The web container refuses to start with a weak secret
+     or a non-https URL (`Insecure auth configuration: ...` in its log).
    - Check the bootstrap finished: `/var/log/wtglg-bootstrap.log`, `docker compose version`.
 8. **First deploy**
    - Actions → Deploy → Run workflow (or push to `main`) and approve. The first run also issues the TLS certificate, so
@@ -89,6 +94,30 @@ Work through these in order. Steps marked **(planned)** depend on decisions not 
 10. **After going live**
     - Test a backup restore on a scratch database once (steps in `deploy/README.md`).
     - Consider EBS snapshots (Data Lifecycle Manager) as a second backup layer.
+
+## Security and repository settings
+
+What the repo and infrastructure already do:
+
+- **HTTP headers:** Caddy sends HSTS (1 year, subdomains), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=(self)`
+  (Near me needs geolocation) and removes `Server`. The app sets the same headers plus a conservative
+  Content-Security-Policy and no `X-Powered-By` (details in [architecture.md](architecture.md#security-and-privacy)).
+- **S3 versioning:** photos bucket (noncurrent versions expire after 30 days) and backups bucket (14 days), so a deleted
+  or overwritten object can be restored for a while.
+- **Deploys:** a manual dispatch of `Deploy` runs only from `main`; automatic deploys follow a green `CI` run of a push.
+  The AWS role trusts the GitHub `production` environment, so the environment's rules are what gate production.
+- **Server secrets:** `deploy.sh` sets `/opt/wtglg/.env` to mode 600 on every deploy; the app refuses to start in
+  production with a weak `BETTER_AUTH_SECRET` or a non-https `BETTER_AUTH_URL`.
+- **Dependencies:** Dependabot (`.github/dependabot.yml`) opens weekly PRs for GitHub Actions, npm (`web/`) and Docker
+  base images; CI's service containers use pinned versions.
+
+**Planned at go-public** (GitHub settings, not in the repo):
+
+- `main` protected by a ruleset: changes only through pull requests, with the `CI` checks passing.
+- Environment `production`: the owner is the required reviewer, and only `main` may deploy.
+- Workflow runs from outside contributors' pull requests need approval (Settings → Actions). Outside contributions are
+  not accepted: such pull requests are closed, not merged.
 
 ## Cost notes
 

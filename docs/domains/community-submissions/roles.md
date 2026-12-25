@@ -2,15 +2,16 @@
 
 | Role | Access | What they see | Restrictions |
 |---|---|---|---|
-| Guest (anonymous visitor) | _Planned_: submit new places, photos, (maybe) edits and reports | Only approved content; their own submission is not shown publicly until approved | No login; identified by a signed guest cookie (planned M5); rate-limited; must tick the photo rights box; can never approve (`createPlace` refuses `approve` for non-staff) |
-| Moderator | Review community submissions in the queue | Proposed data, source (`origin = community`), duplicate candidates | `submission.review` / `place.approve` / `photo.approve`, limited to scoped destinations if any |
-| Admin | Same as moderator | Same | — |
+| Guest (anonymous visitor) | Suggest new places (`/suggest`), suggest edits and report problems on approved places (`/suggest/edit`); add photos (photos domain) | Only approved content; their suggestion is not shown publicly until approved, and there is no list of their own suggestions | No login; identified by the `wtg_guest` cookie (created on first submit); 5 submissions/day per guest, 20/day per IP; can never approve (`createPlace` refuses `approve` for non-staff) |
+| Moderator | Review community submissions in `/admin/queue` | Submitted data, origin, duplicate candidates, the place as it is now | `submission.review`, limited to scoped destinations if any; the place changes behind a decision also need `place.edit` / `place.approve` (checked inside the place service) |
+| Admin | Same as moderator, everywhere | Same | — |
 
 ## Permission gates
 
-Guests have no permission checks beyond the planned rate limit and guest-cookie ownership; all approval actions require staff `can()` checks (see [moderation roles](../moderation/roles.md)).
+Guests have no permission checks beyond the limits, the honeypot and the guest cookie; all decisions require staff `can()` checks (see [moderation roles](../moderation/roles.md)).
 
 ## Identity notes
 
-- Today the guest id exists only in the browser (`localStorage`, `web/src/lib/plans/store.ts`). The plan moves it to a long-lived httpOnly signed cookie with a lazily created `guests` row (plan §2 "Guest sessions").
-- Audit entries for guest actions use `actor_type = guest`, `actor_id = guests.id`.
+- The guest id lives in the httpOnly `wtg_guest` cookie (v4 UUID, one year). `ensureGuest()` creates the `guests` row and cookie on the first submit; `getGuestId()` only reads it. See [guest-sessions](../guest-sessions/README.md).
+- Audit entries for guest submissions use `actor_type = guest`, `actor_id = guests.id`; staff decisions use `actor_type = staff`.
+- The client IP is used only for the in-process per-IP limit; it is not stored.

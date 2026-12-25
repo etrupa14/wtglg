@@ -1,31 +1,32 @@
 # Moderation
 
-> Nothing reaches the public until the admin or a moderator approves it. Moderation is the single approval step for every new place, edit and photo — whether staff entered it, a visitor suggested it, or it was imported from a social post. Staff approve, reject, or merge a duplicate into an existing place; every decision is written to the audit log.
+> Nothing reaches the public until the admin or a moderator approves it. Staff approve, reject (with a note), hide, unhide, re-open or merge places; work the community queue of suggested places, edits and reports; and review photos. Every decision is written to the audit log and shown in a place's history.
 
 ## Status
 
 | Ticket | Description | Status |
 |---|---|---|
-| M2 | Place lifecycle services: `approvePlace`, `rejectPlace`, `mergePlaces`, duplicate suggestions (`findMatches`), audit | ✅ Live (service layer, tested; no UI calls them yet) |
-| M4 | Photo moderation services: `setPhotoStatus`, `setCoverPhoto` | ✅ Live (service layer) |
-| M1 | Permission actions `place.approve`, `photo.approve`, `submission.review`; `/admin/queue` page gated | ✅ Live (page is a placeholder) |
-| M6 | Unified review queue over `submissions` (list, detail, duplicate suggestions, approve / reject / merge) | 📋 Planned |
-| _(no ticket)_ | Hide / unhide a published place | ❌ Not implemented (`hidden` status exists, no service) |
+| M2 | Place lifecycle services: `approvePlace`, `rejectPlace`, `hidePlace`, `unhidePlace`, `reopenPlace`, `mergePlaces`, duplicate suggestions (`findMatches`), audit | ✅ Live (services check `can()` themselves) |
+| M3 | Places admin: status actions with confirmation (approve / reject with note / hide / unhide / re-open), merge panel, audit history on `/admin/places/[id]` | ✅ Live |
+| M4 | Photo moderation: `setPhotoStatus`, `setCoverPhoto`, `reprocessPhoto`; `/admin/photos` review page and per-place photo management | ✅ Live |
+| M1 | Permission actions `place.edit`, `place.approve`, `photo.approve`, `submission.review` | ✅ Live |
+| M6 | Community queue `/admin/queue` over `submissions` (tabs, duplicates, approve with overrides, partial edit approval, report handled/hide, reject with note, merge) | ✅ Live |
+| M7 | Imports into the same queue (`origin = import`) | 📋 Planned (see [source-ingestion](../source-ingestion/README.md)) |
 
 ## Apps involved
 
 | App | Role in this feature |
 |---|---|
-| `web` (Next.js) | `lib/places/service.ts` + `matches.ts`, `lib/photos/intake.ts`, `lib/audit.ts`, `/admin/queue` (placeholder) |
+| `web` (Next.js) | `lib/places/service.ts` + `matches.ts`, `lib/submissions/review.ts`, `lib/photos/intake.ts` + `admin.ts`, `lib/audit.ts`; admin pages `/admin/queue`, `/admin/queue/[id]`, `/admin/places`, `/admin/places/[id]`, `/admin/places/[id]/photos`, `/admin/photos` |
 | Postgres / PostGIS | `places`, `photos`, `place_identifiers`, `slug_redirects`, `plan_items`, `submissions`, `audit_log` |
-| Next cache | `revalidatePublicData` refreshes public pages after a place becomes or stops being visible |
+| Next cache | `revalidatePublicData` refreshes public pages after a place or photo becomes or stops being visible |
 
 ## Docs
 
 - [Architecture](./architecture.md) — component map and file locations
-- [Data flow](./data-flow.md) — approve, reject, merge, photo approval, planned queue
+- [Data flow](./data-flow.md) — place status changes, merge, photo review, community queue
 - [Roles](./roles.md) — who may moderate what
-- [Business rules](./business-rules.md) — state machine, rules, edge cases
+- [Business rules](./business-rules.md) — state machine, rules, edge cases, known gaps
 
 ## Related domains
 
@@ -34,4 +35,4 @@
 - [place-identity](../place-identity/README.md) — duplicate scoring behind merge suggestions
 - [photos](../photos/README.md) — upload pipeline; photos start `pending`
 - [community-submissions](../community-submissions/README.md) — guest input that lands in the queue
-- [source-ingestion](../source-ingestion/README.md) — imported candidates that land in the queue
+- [source-ingestion](../source-ingestion/README.md) — planned imports into the same queue

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { can, type Action, type StaffActor } from "./permissions";
+import { can, canAnywhere, type Action, type StaffActor } from "./permissions";
 
 const staff = (over: Partial<StaffActor> = {}): StaffActor => ({
   id: "s1",
@@ -56,9 +56,32 @@ describe("can()", () => {
       }
     });
 
-    it("answers the general question when no destination is given", () => {
-      expect(can(staff({ scopedDestinationIds: ["d1"] }), "submission.review")).toBe(true);
-      expect(can(staff({ scopedDestinationIds: ["d1"] }), "place.edit", { destinationId: null })).toBe(true);
+    it("fails closed for a scoped moderator when the target destination is missing", () => {
+      const m = staff({ scopedDestinationIds: ["d1"] });
+      for (const a of SHARED) {
+        expect(can(m, a)).toBe(false);
+        expect(can(m, a, {})).toBe(false);
+        expect(can(m, a, { destinationId: null })).toBe(false);
+        expect(can(m, a, { destinationId: undefined })).toBe(false);
+        expect(can(m, a, { destinationId: "" })).toBe(false);
+      }
+    });
+
+    it("keeps unscoped moderators and admins working without a destination", () => {
+      for (const a of SHARED) {
+        expect(can(staff(), a, { destinationId: null })).toBe(true);
+        expect(can(admin({ scopedDestinationIds: ["d1"] }), a)).toBe(true);
+      }
+    });
+
+    it("canAnywhere answers the general question for listings and menus", () => {
+      const m = staff({ scopedDestinationIds: ["d1"] });
+      for (const a of SHARED) expect(canAnywhere(m, a)).toBe(true);
+      for (const a of ADMIN_ONLY) expect(canAnywhere(m, a)).toBe(false);
+      for (const a of [...ADMIN_ONLY, ...SHARED]) expect(canAnywhere(admin(), a)).toBe(true);
+      expect(canAnywhere(null, "place.edit")).toBe(false);
+      expect(canAnywhere(staff({ status: "disabled" }), "place.edit")).toBe(false);
+      expect(canAnywhere(admin({ status: "invited" }), "staff.manage")).toBe(false);
     });
 
     it("does not limit admins, even with scope rows", () => {

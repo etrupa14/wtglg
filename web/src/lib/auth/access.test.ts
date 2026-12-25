@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { eq, inArray, like } from "drizzle-orm";
+import { and, eq, inArray, like, not, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLog, session, user } from "@/db/schema";
+import { auditLog, session, user, verification } from "@/db/schema";
 import type { Mail } from "@/lib/mail";
 
 const sent: Mail[] = [];
@@ -11,7 +11,7 @@ const deliver = async (m: Mail) => void sent.push(m);
 sendMail.mockImplementation(deliver);
 
 const { auth } = await import("./server");
-const { requestSignInLink } = await import("./link");
+const { requestSignInLink, signInIpAllowed } = await import("./link");
 const { changeRole, inviteStaff, setDisabled } = await import("./staff-admin");
 
 const RUN = `t${Date.now().toString(36)}`;
@@ -218,12 +218,82 @@ describe("staff management", () => {
     expect((await row(addr("never")))?.status).toBe("invited");
   });
 
+  it("never leaves the team without an active admin", async () => {
+    const [{ count: others }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(user)
+      .where(and(eq(user.role, "admin"), eq(user.status, "active"), not(like(user.email, `%.${RUN}@wtglg-test.dev`))));
+    // A stale actor (disabled elsewhere since it loaded) must not be able to remove the last admin.
+    const stale = { id: await seed(addr("stale"), { role: "admin", status: "disabled" }), role: "admin" as const, status: "active" as const, scopedDestinationIds: [] };
+    const lastOne = await seed(addr("last"), { role: "admin", status: "active", emailVerified: true });
+    const backup = await seed(addr("backup"), { role: "admin", status: "active", emailVerified: true });
+
+    // Two active test admins: demoting or disabling one is fine.
+    expect((await changeRole(stale, backup, "moderator")).ok).toBe(true);
+    expect((await row(addr("backup")))?.role).toBe("moderator");
+    expect((await changeRole(stale, backup, "admin")).ok).toBe(true);
+    expect((await setDisabled(stale, backup, true)).ok).toBe(true);
+
+    if (others === 0) {
+      // `lastOne` is now the only active admin in the database. (On a shared dev DB with other
+      // admins this part cannot hold; CI starts from an empty table.)
+      expect(await changeRole(stale, lastOne, "moderator")).toMatchObject({ ok: false, error: expect.stringContaining("at least one active admin") });
+      expect(await setDisabled(stale, lastOne, true)).toMatchObject({ ok: false, error: expect.stringContaining("at least one active admin") });
+      expect(await row(addr("last"))).toMatchObject({ role: "admin", status: "active" });
+    }
+    // Re-enabling and non-admin targets are never blocked.
+    expect((await setDisabled(stale, backup, false)).ok).toBe(true);
+    expect((await changeRole(stale, lastOne, "moderator")).ok).toBe(true);
+  });
+
   it("refuses moderators for every operation", async () => {
     const mod = await actor("moderator");
     const target = await seed(addr("safe"), { status: "active" });
     expect((await changeRole(mod, target, "admin")).ok).toBe(false);
     expect((await setDisabled(mod, target, true)).ok).toBe(false);
     expect((await row(addr("safe")))).toMatchObject({ role: "moderator", status: "active" });
+  });
+});
+
+describe("auth surface", () => {
+  it("404s endpoints the app does not use, keeps the ones it does", async () => {
+    const call = (path: string, method = "GET") =>
+      auth.handler(new Request(`${base}/api/auth${path}`, { method, headers: { origin: base, "content-type": "application/json" }, body: method === "POST" ? "{}" : undefined }));
+    for (const path of ["/list-sessions", "/list-accounts", "/revoke-sessions", "/update-user", "/delete-user", "/change-email", "/sign-up/email", "/request-password-reset"]) {
+      expect((await call(path, path === "/list-sessions" || path === "/list-accounts" ? "GET" : "POST")).status, path).toBe(404);
+    }
+    expect((await call("/get-session")).status).toBe(200);
+    expect((await call("/ok")).status).toBe(200);
+  });
+
+  it("stores only a hash of the magic-link token", async () => {
+    const email = addr("hashed");
+    await seed(email, { status: "active" });
+    const [mail] = await request(email);
+    const token = /token=([^&\s]+)/.exec(mail.text)![1];
+    const rows = await db.select().from(verification);
+    expect(rows.some((r) => r.identifier.includes(token))).toBe(false);
+    expect(rows.some((r) => r.identifier.startsWith("magic-link:"))).toBe(true);
+    expect((await clickLink(mail)).status).toBe(302); // the emailed (plain) token still verifies
+  });
+});
+
+describe("sign-in throttling", () => {
+  it("sends at most 5 links per hour to one address, silently", async () => {
+    const email = addr("flooded");
+    await seed(email, { status: "active" });
+    sent.length = 0;
+    for (let i = 0; i < 7; i++) await expect(requestSignInLink(email, headers())).resolves.toBeUndefined();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sent.filter((m) => m.to === email)).toHaveLength(5);
+  });
+
+  it("limits the sign-in form to 10 requests per 10 minutes per client IP", () => {
+    const from = (ip: string) => new Headers({ "x-forwarded-for": `${ip}, 10.0.0.1` });
+    const ip = `198.51.100.${Date.now() % 250}`;
+    for (let i = 0; i < 10; i++) expect(signInIpAllowed(from(ip))).toBe(true);
+    expect(signInIpAllowed(from(ip))).toBe(false);
+    expect(signInIpAllowed(from("203.0.113.250"))).toBe(true); // other clients are unaffected
   });
 });
 

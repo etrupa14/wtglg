@@ -17,10 +17,11 @@ sequenceDiagram
     Act-->>F: "That slug is already used by another destination."
   end
   Act->>Act: revalidatePath("/admin/destinations")
+  Act->>Act: revalidatePublicData([slug]) (old and new slug on a rename)
   Act-->>F: { ok, message }
 ```
 
-What it does **not** do: call `revalidatePublicData` / expire the `places` or `destination:<slug>` cache tags. Public pages pick up the change only when their `cacheLife("minutes")` entry goes stale (see [discovery](../discovery/business-rules.md)). Category actions likewise only revalidate `/admin/categories`; the public `listCategories` cache (`cacheLife("hours")`, tag `categories`) is never expired explicitly.
+The schema refuses reserved slugs (`RESERVED_DESTINATION_SLUGS`). After commit the action expires the `places`, `categories` and `destination:<slug>` tags, so the public site shows the change on the next request (see [discovery](../discovery/business-rules.md)). Category actions expire the tags of every destination, because a category's name shows on places everywhere.
 
 ## 2. How a destination becomes visible
 

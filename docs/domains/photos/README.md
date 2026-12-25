@@ -1,27 +1,31 @@
 # Photos
 
-> Photos sell a place. Anyone (staff or, later, an anonymous guest) can upload a photo of a place, but only after confirming they took it or have the owner's permission. Every upload starts **pending**, is stripped of location metadata and resized into fast WebP variants, and appears publicly only after the admin or a moderator approves it. Each place can have one cover photo, and every public photo shows its credit.
+> Photos sell a place. Anyone — a visitor with no account ("Add a photo" on the place page) or staff (the place's photos page in the admin) — can upload a photo of a place, but only after ticking that they took it or have the owner's permission. The browser shrinks the photo (and turns iPhone HEIC into JPEG where it can) before sending it. Every upload starts **pending**, is stripped of location metadata and resized into fast WebP variants, and appears publicly only after the admin or a moderator approves it on the "Photos to review" page. Each place can have one cover photo, and every public photo with a credit shows it.
 
 ## Status
 
 | Ticket | Description | Status |
 |---|---|---|
-| _(no ticket)_ M4 | Backend core: presigned upload, rights check, HEAD re-check, sharp processing, `photo.process` queue, approve/reject, one cover per place | 🚧 In progress (backend built and tested) |
-| _(no ticket)_ M4 | Staff upload UI and approval screens | ❌ Not implemented |
+| _(no ticket)_ M4 | Backend core: guest and staff upload requests, rights check, owner-only confirm, HEAD re-check, sharp processing into private variants, `photo.process` queue, approve (publish) / back to pending (unpublish) / reject (delete copies), one cover per place, permission checks inside the service | ✅ Live |
+| _(no ticket)_ M4 | Processing race fix: the final write of `processPhoto` locks the row and publishes only if the photo is still approved | ✅ Live |
+| _(no ticket)_ M4 | Staff photos page per place (`/admin/places/<id>/photos`): upload with credit, edit caption/credit/source link, approve/reject/back to pending, set cover, re-process, presigned previews of private images | ✅ Live |
+| _(no ticket)_ M4 | "Photos to review" page (`/admin/photos`): pending photos oldest first, scoped to the moderator's destinations | ✅ Live |
+| _(no ticket)_ M4/M6 | Guest "Add a photo" on the place page: rights tick, client-side HEIC→JPEG and downscale, 10 uploads/hour per guest and per IP | ✅ Live |
 | _(no ticket)_ M4 | Public photo strip with credits on the place page | ✅ Live |
 | _(no ticket)_ | Sample photos from Wikimedia Commons, hotlinked with attribution | ✅ Live (sample data) |
-| _(no ticket)_ M6 | Guest photo submissions through the moderation queue | 📋 Planned |
+| _(no ticket)_ | Photos as `submissions` rows in the unified queue | ❌ Not implemented (photos have their own review page; the queue shows a count and links to it) |
 | _(no ticket)_ | Blur-up placeholder in the UI (stored, not yet rendered) | ❌ Not implemented |
-| _(no ticket)_ | HEIC uploads | ❌ Not implemented (sharp prebuilt binaries can't decode HEIC) |
+| _(no ticket)_ | Server-side HEIC decoding | ❌ Not implemented (sharp prebuilt binaries can't decode HEIC; the browser converts where it can) |
+| _(no ticket)_ | Cleanup of abandoned (requested, never confirmed) uploads | ❌ Not implemented |
 | _(backlog 2026-12-25)_ | Photo collage place cards | 📋 Planned |
 
 ## Apps involved
 
 | App | Role in this feature |
 |---|---|
-| `web` (Next.js) | Intake service, image processing, pg-boss worker (inside the Node server), public rendering |
-| Amazon S3 / S3Mock | Private originals and public WebP variants |
-| CloudFront | Serves `public/*` only |
+| `web` (Next.js) | Upload UI (browser-side resize/convert), server actions, intake and staff services, image processing, pg-boss worker (inside the Node server), staff photo pages, public rendering |
+| Amazon S3 / S3Mock | Private originals (`originals/`), private processed variants (`processed/`), public copies of approved photos' variants (`public/`) |
+| CloudFront | Serves `public/*` only, so only approved photos are reachable |
 | Postgres | `photos` rows, pg-boss queue (`pgboss` schema), audit log |
 
 ## Docs
@@ -35,9 +39,9 @@
 
 ## Related domains
 
-- [moderation](../moderation/README.md) — approve/reject of photos belongs to the single approval queue
-- [community-submissions](../community-submissions/README.md) — guest photo uploads (M6)
-- [guest-sessions](../guest-sessions/README.md) — `submitted_by_guest_id` needs a server-side guest row
-- [places](../places/README.md) — every photo belongs to one place; deleting a place cascades its photos
+- [moderation](../moderation/README.md) — the review queue shows the pending-photo count and links to `/admin/photos`
+- [community-submissions](../community-submissions/README.md) — guest contributions; photos use their own intake, not `submissions`
+- [guest-sessions](../guest-sessions/README.md) — guest uploads are attributed through `ensureGuest()` (httpOnly `wtg_guest` cookie)
+- [places](../places/README.md) — every photo belongs to one place; deleting a place cascades its photos; merging moves them to the surviving place (its cover wins)
 - [discovery](../discovery/README.md) — place cards and the place page render approved photos
-- [staff-access](../staff-access/README.md) — `photo.approve` permission
+- [staff-access](../staff-access/README.md) — `photo.approve` and `place.edit` permissions (checked inside the photo service)

@@ -11,7 +11,7 @@
  * shell that refreshes within `cacheLife`'s revalidate window once real data is reachable.
  */
 import { cacheLife, cacheTag, revalidateTag } from "next/cache";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { categories, destinations, photos, places, slugRedirects } from "@/db/schema";
 import { photoSrc } from "../photos/url";
 import type { Category, CategorySlug, Destination, Photo, PhotoTone, Place } from "../types";
@@ -116,8 +116,15 @@ function toPlace({ place, destinationSlug, categorySlug, categoryName }: PlaceRo
   };
 }
 
+export type PlaceRef = { destinationSlug: string; slug: string };
+
 /** Approved places in active destinations, with their approved photos (cover first). Two queries, no N+1. */
-async function queryPublicPlaces(db: Db, destinationSlug?: string, placeSlug?: string): Promise<Place[]> {
+async function queryPublicPlaces(
+  db: Db,
+  destinationSlug?: string,
+  placeSlug?: string,
+  refs?: PlaceRef[],
+): Promise<Place[]> {
   const rows = await db
     .select({ place: places, destinationSlug: destinations.slug, categorySlug: categories.slug, categoryName: categories.name })
     .from(places)
@@ -129,6 +136,7 @@ async function queryPublicPlaces(db: Db, destinationSlug?: string, placeSlug?: s
         eq(destinations.isActive, true),
         destinationSlug ? eq(destinations.slug, destinationSlug) : undefined,
         placeSlug ? eq(places.slug, placeSlug) : undefined,
+        refs ? or(...refs.map((r) => and(eq(destinations.slug, r.destinationSlug), eq(places.slug, r.slug)))) : undefined,
       ),
     )
     .orderBy(asc(places.publishedAt), asc(places.name));
@@ -249,6 +257,22 @@ export async function getPlace(destinationSlug: string, slug: string): Promise<P
   cacheTag(destinationTag(destinationSlug));
   const found = await read((db) => queryPublicPlaces(db, destinationSlug, slug), []);
   return found[0] ?? null;
+}
+
+/**
+ * Many places in one query (shared plan links). Public places only; unknown, unpublished and
+ * duplicate refs are dropped. Results follow the order of `refs`.
+ */
+export async function getPlacesByRefs(refs: PlaceRef[]): Promise<Place[]> {
+  "use cache";
+  cacheLife("minutes");
+  for (const slug of new Set(refs.map((r) => r.destinationSlug))) cacheTag(destinationTag(slug));
+  if (!refs.length) return [];
+  const found = await read((db) => queryPublicPlaces(db, undefined, undefined, refs), []);
+  const key = (destinationSlug: string, slug: string) => `${destinationSlug}/${slug}`;
+  const byRef = new Map(found.map((p) => [key(p.destinationSlug, p.slug), p]));
+  const ordered = refs.map((r) => byRef.get(key(r.destinationSlug, r.slug)));
+  return [...new Set(ordered)].filter((p) => p !== undefined);
 }
 
 /**

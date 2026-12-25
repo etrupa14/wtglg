@@ -8,6 +8,7 @@ TAG="${1:?usage: deploy.sh <image-tag> <ghcr-owner>}"
 OWNER="${2:?usage: deploy.sh <image-tag> <ghcr-owner>}"
 cd /opt/wtglg
 [ -f .env ] || { echo "Missing /opt/wtglg/.env (see .env.example)"; exit 1; }
+chmod 600 .env  # holds the DB password and app secrets
 
 # Optional, for private GHCR images: ghcr.user (username) + ghcr.token (PAT with read:packages only).
 if [ -f ghcr.token ] && [ -f ghcr.user ]; then

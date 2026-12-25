@@ -46,21 +46,29 @@ const RULES: Record<Action, Rule> = {
  * Can this staff member perform `action`?
  *
  * - Only `active` staff can do anything (invited and disabled accounts cannot).
- * - Admins are never limited by scopes.
- * - A scoped moderator may act on a destination only if it is in their scope. When the action
- *   targets a specific destination, pass `destinationId`; omitting it answers "can they do this
- *   anywhere at all" (e.g. to show the queue).
+ * - Admins are never limited by scopes; moderators with no scope rows aren't either.
+ * - A scoped moderator may act on a destination only if it is in their scope. Targeted actions
+ *   fail closed: pass the `destinationId` of what is being touched; without one a scoped moderator
+ *   is denied. To ask "can they do this somewhere at all" (menus, list pages), use `canAnywhere`.
  */
 export function can(
   staff: StaffActor | null | undefined,
   action: Action,
   target: { destinationId?: string | null } = {},
 ): boolean {
+  if (!canAnywhere(staff, action)) return false;
+  if (!RULES[action].scoped || staff!.role === "admin" || staff!.scopedDestinationIds.length === 0) return true;
+  if (!target.destinationId) return false;
+  return staff!.scopedDestinationIds.includes(target.destinationId);
+}
+
+/**
+ * Is `action` available to this staff member for at least one destination? For navigation and for
+ * listing pages, which then filter their rows by scope. Never use it to authorise a change to a
+ * specific record: use `can` with that record's `destinationId`.
+ */
+export function canAnywhere(staff: StaffActor | null | undefined, action: Action): boolean {
   if (!staff || staff.status !== "active") return false;
   const rule = RULES[action];
-  if (!rule || !rule.roles.includes(staff.role)) return false;
-  if (!rule.scoped || staff.role === "admin") return true;
-  if (staff.scopedDestinationIds.length === 0) return true;
-  if (!target.destinationId) return true;
-  return staff.scopedDestinationIds.includes(target.destinationId);
+  return !!rule && rule.roles.includes(staff.role);
 }

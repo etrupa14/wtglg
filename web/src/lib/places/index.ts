@@ -5,11 +5,14 @@ export { findMatches, NON_MATCHABLE_STATUSES, type MatchQuery, type PlaceMatch }
 export {
   approvePlace,
   createPlace,
+  hidePlace,
   mergePlaces,
   rejectPlace,
+  reopenPlace,
+  unhidePlace,
   updatePlace,
   type CreatePlaceInput,
   type PlaceRow,
   type UpdatePlacePatch,
 } from "./service";
-export type { Actor, CreateActor } from "./db";
+export type { CreateActor } from "./db";

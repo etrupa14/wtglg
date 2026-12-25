@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { destinations, photos, places, type PhotoVariant } from "@/db/schema";
 import { writeAudit } from "@/lib/audit";
+import { can, type StaffActor } from "@/lib/permissions";
 import { revalidatePublicData } from "@/lib/data";
 import { processImage } from "@/lib/images";
 import { enqueuePhotoProcessing } from "@/lib/jobs";
@@ -13,17 +14,19 @@ import {
   MAX_UPLOAD_BYTES,
   createUploadUrl,
   deleteObject,
+  copyObject,
   getObject,
   headObject,
   isAllowedImageType,
   originalKey,
+  processedVariantKey,
   putObject,
   variantKey,
 } from "@/lib/storage";
 
 export class PhotoIntakeError extends Error {
   constructor(
-    readonly code: "rights_required" | "invalid" | "place_not_found" | "photo_not_found" | "upload_missing" | "upload_invalid" | "not_approved" | "not_processed" | "place_unavailable",
+    readonly code: "rights_required" | "invalid" | "place_not_found" | "photo_not_found" | "upload_missing" | "upload_invalid" | "not_approved" | "not_processed" | "place_unavailable" | "forbidden",
     message: string,
   ) {
     super(message);
@@ -31,14 +34,15 @@ export class PhotoIntakeError extends Error {
   }
 }
 
-const requestSchema = z.object({
+// What the client may send. `.strict()` on purpose: a body that carries `submittedBy`, `staffId` or
+// anything else we don't list is rejected, never silently merged in.
+const requestSchema = z.strictObject({
   placeId: z.uuid(),
   contentType: z.enum(ALLOWED_IMAGE_TYPES),
   sizeBytes: z.number().int().positive().max(MAX_UPLOAD_BYTES),
   caption: z.string().trim().max(300).optional(),
   credit: z.string().trim().max(200).optional(),
   sourceUrl: z.url({ protocol: /^https?$/ }).max(2000).optional(),
-  submittedBy: z.union([z.object({ guestId: z.uuid() }), z.object({ staffId: z.string().min(1) })]),
 });
 
 export type PhotoUploadRequest = Omit<z.input<typeof requestSchema>, "contentType"> & {
@@ -47,12 +51,28 @@ export type PhotoUploadRequest = Omit<z.input<typeof requestSchema>, "contentTyp
   rightsConfirmed: boolean;
 };
 
-export type PhotoActor = { staffId: string };
+/**
+ * Who submitted a photo. SERVER-ONLY: build it from a verified identity (the guest cookie, or the
+ * staff member from `requireStaff()`), never from request input. Not accepted by the upload request
+ * functions; only `confirmPhotoUploaded` takes it, to check ownership.
+ */
+export type PhotoSubmitter = { guestId: string } | { staffId: string };
 
 const PUBLIC_CACHE = "public, max-age=31536000, immutable";
 
-/** Step 1: validate, create the pending photo row, hand back a presigned PUT for the original. */
-export async function requestPhotoUpload(input: PhotoUploadRequest) {
+/** Step 1 for a visitor. `guestId` comes from the server-side guest session, never from the request body. */
+export async function requestGuestPhotoUpload(input: PhotoUploadRequest, guestId: string) {
+  if (!z.uuid().safeParse(guestId).success) throw new PhotoIntakeError("invalid", "Invalid guest.");
+  return createPhotoUpload(input, { guestId });
+}
+
+/** Step 1 for staff. `staff` is the actor from `requireStaff()`; they must be allowed to edit places in the place's destination. */
+export async function requestStaffPhotoUpload(input: PhotoUploadRequest, staff: StaffActor) {
+  return createPhotoUpload(input, { staffId: staff.id }, (destinationId) => can(staff, "place.edit", { destinationId }));
+}
+
+/** Validate, create the pending photo row, hand back a presigned PUT for the original. Not exported: callers choose a submitter above. */
+async function createPhotoUpload(input: PhotoUploadRequest, submittedBy: PhotoSubmitter, authorize?: (destinationId: string) => boolean) {
   if (input.rightsConfirmed !== true) {
     throw new PhotoIntakeError("rights_required", "Confirm you took this photo or have permission to share it.");
   }
@@ -62,16 +82,21 @@ export async function requestPhotoUpload(input: PhotoUploadRequest) {
   if (!parsed.success) throw new PhotoIntakeError("invalid", z.prettifyError(parsed.error));
   const data = parsed.data;
 
-  const [place] = await db.select({ id: places.id, status: places.status }).from(places).where(eq(places.id, data.placeId)).limit(1);
+  const [place] = await db
+    .select({ id: places.id, status: places.status, destinationId: places.destinationId })
+    .from(places)
+    .where(eq(places.id, data.placeId))
+    .limit(1);
   if (!place) throw new PhotoIntakeError("place_not_found", "Place not found.");
+  if (authorize && !authorize(place.destinationId)) throw new PhotoIntakeError("forbidden", "You can't add photos to this place.");
   if (place.status === "rejected" || place.status === "merged") {
     throw new PhotoIntakeError("place_unavailable", "This place no longer accepts photos.");
   }
 
   const photoId = randomUUID();
   const storageKey = originalKey(data.placeId, photoId);
-  const guestId = "guestId" in data.submittedBy ? data.submittedBy.guestId : null;
-  const staffId = "staffId" in data.submittedBy ? data.submittedBy.staffId : null;
+  const guestId = "guestId" in submittedBy ? submittedBy.guestId : null;
+  const staffId = "staffId" in submittedBy ? submittedBy.staffId : null;
 
   await db.transaction(async (tx) => {
     await tx.insert(photos).values({
@@ -104,10 +129,18 @@ export async function requestPhotoUpload(input: PhotoUploadRequest) {
   return { photoId, uploadUrl: url, headers };
 }
 
-/** Step 2: the browser finished its PUT. Verify the object, then queue processing. */
-export async function confirmPhotoUploaded(photoId: string) {
+/**
+ * Step 2: the browser finished its PUT. Verify the object, then queue processing.
+ * Only whoever requested the upload may confirm it; anyone else gets "not found" (no existence oracle).
+ */
+export async function confirmPhotoUploaded(photoId: string, submitter: PhotoSubmitter) {
   const [photo] = await db.select().from(photos).where(eq(photos.id, photoId)).limit(1);
-  if (!photo) throw new PhotoIntakeError("photo_not_found", "Photo not found.");
+  const owns =
+    !!photo &&
+    ("guestId" in submitter
+      ? photo.submittedByGuestId !== null && photo.submittedByGuestId === submitter.guestId
+      : photo.submittedByStaffId !== null && photo.submittedByStaffId === submitter.staffId);
+  if (!photo || !owns) throw new PhotoIntakeError("photo_not_found", "Photo not found.");
   const head = await headObject(photo.storageKey);
   if (!head) throw new PhotoIntakeError("upload_missing", "The file was not uploaded.");
   if (head.size <= 0 || head.size > MAX_UPLOAD_BYTES || !head.contentType || !isAllowedImageType(head.contentType)) {
@@ -117,33 +150,73 @@ export async function confirmPhotoUploaded(photoId: string) {
   await enqueuePhotoProcessing(photoId);
 }
 
-/** Step 3 (job body): original -> metadata-free WebP variants under public/. Never touches status. */
+/** The same variants under the given key scheme (widths and sizes unchanged). */
+const rekey = (variants: PhotoVariant[], placeId: string, photoId: string, keyFor: typeof variantKey): PhotoVariant[] =>
+  variants.map((v) => ({ ...v, key: keyFor(placeId, photoId, v.width) }));
+
+/** Copy variants into the public prefix (what CloudFront serves) and return them keyed there. Already-public ones are left alone. */
+async function publishVariants(variants: PhotoVariant[], placeId: string, photoId: string): Promise<PhotoVariant[]> {
+  const published = rekey(variants, placeId, photoId, variantKey);
+  for (const [i, v] of variants.entries()) {
+    if (v.key !== published[i].key) await copyObject(v.key, published[i].key, "image/webp", PUBLIC_CACHE);
+  }
+  return published;
+}
+
+/** Best-effort removal after commit: a leftover object must not fail a decision that is already saved. */
+async function removeObjects(keys: Iterable<string>, photoId: string) {
+  for (const key of new Set(keys)) {
+    await deleteObject(key).catch((err: unknown) =>
+      console.error("[photos] failed to delete object of photo:", photoId, err instanceof Error ? err.name : "error"),
+    );
+  }
+}
+
+/**
+ * Step 3 (job body): original -> metadata-free WebP variants under the private processed/ prefix.
+ * Never changes status; nothing becomes public until a moderator approves (see setPhotoStatus).
+ *
+ * The slow work (decode, encode, upload of private copies) happens without a lock. The final write
+ * re-reads the row FOR UPDATE and decides from the status *at that moment*: an approved photo is
+ * published (copied to public/) under the lock, anything else keeps private keys, and a photo
+ * rejected meanwhile gets nothing written and its fresh private copies removed.
+ */
 export async function processPhoto(photoId: string) {
   const [photo] = await db.select().from(photos).where(eq(photos.id, photoId)).limit(1);
   if (!photo) return; // deleted since it was queued
-  // Rejected while the job waited: don't republish its public variants.
+  // Rejected while the job waited: don't regenerate its variants.
   if (photo.status === "rejected") return;
   const original = await getObject(photo.storageKey);
   const processed = await processImage(original);
 
-  const variants: PhotoVariant[] = [];
+  const privateVariants: PhotoVariant[] = [];
   for (const v of processed.variants) {
-    const key = variantKey(photo.placeId, photo.id, v.width);
-    await putObject(key, v.buffer, "image/webp", PUBLIC_CACHE);
-    variants.push({ width: v.width, height: v.height, key });
+    const key = processedVariantKey(photo.placeId, photo.id, v.width);
+    await putObject(key, v.buffer, "image/webp");
+    privateVariants.push({ width: v.width, height: v.height, key });
   }
 
-  await db
-    .update(photos)
-    .set({
-      variants,
-      width: processed.width,
-      height: processed.height,
-      blurhash: processed.placeholder,
-      processedAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(eq(photos.id, photo.id));
+  const outcome = await db.transaction(async (tx) => {
+    const [current] = await tx.select().from(photos).where(eq(photos.id, photoId)).for("update").limit(1);
+    if (!current) return "gone" as const;
+    if (current.status === "rejected") return "rejected" as const;
+    // Re-processing an already approved photo must keep it served; publish while the row is locked.
+    const variants = current.status === "approved" ? await publishVariants(privateVariants, current.placeId, current.id) : privateVariants;
+    await tx
+      .update(photos)
+      .set({
+        variants,
+        width: processed.width,
+        height: processed.height,
+        blurhash: processed.placeholder,
+        processedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(photos.id, photoId));
+    return "written" as const;
+  });
+  // Decided against it while we worked: don't leave the copies we just wrote.
+  if (outcome !== "written") await removeObjects(privateVariants.map((v) => v.key), photoId);
 }
 
 /** Slug of the destination a place belongs to, for cache revalidation. */
@@ -157,53 +230,85 @@ async function destinationSlugOf(placeId: string): Promise<string[]> {
 }
 
 /**
- * Approval / rejection by staff. Leaving "approved" also drops cover status.
- * Only processed photos (with public variants) can be approved. Rejecting deletes the public variants
- * and clears them, so a rejected image stops being served; the original is kept for audit and appeals.
+ * Approval / rejection by staff; the actor must hold "photo.approve" for the photo's destination.
+ * Leaving "approved" also drops cover status.
+ * - Approving needs processed variants: they are copied from the private processed/ prefix to public/
+ *   and the photo then points at the public keys. The copies happen while the row is locked, so a
+ *   concurrent decision cannot publish and reject at once.
+ * - Back to pending unpublishes (public copies deleted, variants point at the private ones again).
+ * - Rejecting deletes every processed copy and clears the variants, so a rejected image stops being
+ *   served; the original is kept for audit and appeals.
  */
-export async function setPhotoStatus(photoId: string, status: "pending" | "approved" | "rejected", actor: PhotoActor) {
+export async function setPhotoStatus(photoId: string, status: "pending" | "approved" | "rejected", actor: StaffActor) {
   const result = await db.transaction(async (tx) => {
     const [before] = await tx.select().from(photos).where(eq(photos.id, photoId)).for("update").limit(1);
     if (!before) throw new PhotoIntakeError("photo_not_found", "Photo not found.");
+    const [place] = await tx.select({ destinationId: places.destinationId }).from(places).where(eq(places.id, before.placeId)).limit(1);
+    if (!can(actor, "photo.approve", { destinationId: place?.destinationId })) {
+      throw new PhotoIntakeError("forbidden", "You can't moderate photos for this destination.");
+    }
     if (before.status === status) return null;
     if (status === "approved" && (!before.processedAt || before.variants.length === 0)) {
       throw new PhotoIntakeError("not_processed", "This photo is still being processed and can't be approved yet.");
     }
+
+    let variants = before.variants;
+    let removeKeys: string[] = [];
+    if (status === "approved") {
+      variants = await publishVariants(before.variants, before.placeId, photoId);
+    } else if (before.status === "approved") {
+      // Unpublish. Make sure the private copy exists (older photos only had public ones), then drop the public one.
+      variants = rekey(before.variants, before.placeId, photoId, processedVariantKey);
+      for (const [i, v] of before.variants.entries()) {
+        if (v.key !== variants[i].key) await copyObject(v.key, variants[i].key, "image/webp");
+      }
+      removeKeys = before.variants.filter((v, i) => v.key !== variants[i].key).map((v) => v.key);
+    }
+    if (status === "rejected") {
+      removeKeys = [...before.variants.map((v) => v.key), ...rekey(before.variants, before.placeId, photoId, processedVariantKey).map((v) => v.key)];
+      variants = [];
+    }
+
     await tx
       .update(photos)
       .set({
         status,
+        variants,
         ...(status !== "approved" ? { isCover: false } : {}),
-        ...(status === "rejected" ? { variants: [], processedAt: null } : {}),
+        ...(status === "rejected" ? { processedAt: null } : {}),
         updatedAt: new Date(),
       })
       .where(eq(photos.id, photoId));
     await writeAudit(tx, {
-      actor: { type: "staff", id: actor.staffId },
+      actor: { type: "staff", id: actor.id },
       action: "photo.status",
       entityType: "photo",
       entityId: photoId,
       before: { status: before.status, isCover: before.isCover },
       after: { status },
     });
-    return { placeId: before.placeId, removedVariants: status === "rejected" ? before.variants : [] };
+    return { placeId: before.placeId, removeKeys };
   });
   if (!result) return;
 
   // After commit: storage and the cache are not part of the transaction.
-  for (const v of result.removedVariants) {
-    await deleteObject(v.key).catch((err: unknown) =>
-      console.error("[photos] failed to delete variant of rejected photo:", photoId, err instanceof Error ? err.message : err),
-    );
-  }
+  await removeObjects(result.removeKeys, photoId);
   revalidatePublicData(await destinationSlugOf(result.placeId));
 }
 
-/** Exactly one cover per place; only approved photos qualify. */
-export async function setCoverPhoto(placeId: string, photoId: string, actor: PhotoActor) {
+/** Exactly one cover per place; only approved photos qualify. The actor must hold "photo.approve" for the place's destination. */
+export async function setCoverPhoto(placeId: string, photoId: string, actor: StaffActor) {
   await db.transaction(async (tx) => {
     // Serialise concurrent cover changes for this place.
-    await tx.select({ id: places.id }).from(places).where(eq(places.id, placeId)).for("update");
+    const [place] = await tx
+      .select({ id: places.id, destinationId: places.destinationId })
+      .from(places)
+      .where(eq(places.id, placeId))
+      .for("update");
+    if (!place) throw new PhotoIntakeError("place_not_found", "Place not found.");
+    if (!can(actor, "photo.approve", { destinationId: place.destinationId })) {
+      throw new PhotoIntakeError("forbidden", "You can't moderate photos for this destination.");
+    }
     const [photo] = await tx
       .select()
       .from(photos)
@@ -217,7 +322,7 @@ export async function setCoverPhoto(placeId: string, photoId: string, actor: Pho
       .where(and(eq(photos.placeId, placeId), eq(photos.isCover, true), ne(photos.id, photoId)));
     await tx.update(photos).set({ isCover: true, updatedAt: new Date() }).where(eq(photos.id, photoId));
     await writeAudit(tx, {
-      actor: { type: "staff", id: actor.staffId },
+      actor: { type: "staff", id: actor.id },
       action: "photo.set_cover",
       entityType: "photo",
       entityId: photoId,

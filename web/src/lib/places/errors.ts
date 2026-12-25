@@ -26,3 +26,13 @@ export class DuplicateIdentifierError extends PlaceError {
     super(`${identifier.kind} "${identifier.valueNormalized}" already belongs to "${existing.name}" (${existing.id})`);
   }
 }
+
+/** The staff member may not do this in the place's destination. Callers should have checked already; this is the backstop. */
+export class PlacePermissionError extends PlaceError {
+  constructor(
+    readonly action: string,
+    readonly destinationId: string,
+  ) {
+    super(`Not allowed to ${action} in destination ${destinationId}`);
+  }
+}

@@ -3,36 +3,76 @@
 import { use, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ChevronDown, ChevronUp, Copy, MapPinned, Route, Trash2, X } from "lucide-react";
-import { deletePlan, moveItem, removeFromPlan, renamePlan, shareUrl, useHydrated, usePlans } from "@/lib/plans/store";
+import { ArrowLeft, ChevronDown, ChevronUp, Copy, GripVertical, MapPinned, Plus, Route, Share2, Trash2, X } from "lucide-react";
+import {
+  deletePlan,
+  ensureShareUrl,
+  moveItem,
+  removeFromPlan,
+  renamePlan,
+  reorderItems,
+  setNote,
+  useHydrated,
+  usePlans,
+  useSyncStatus,
+} from "@/lib/plans/store";
+import { totalDistanceKm, routePartLabel } from "@/lib/plans/model";
+import { MAX_NOTE } from "@/lib/plans/types";
 import { distanceKm, formatDistance, routeUrls } from "@/lib/maps";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import { categoryName } from "@/lib/categories";
+import { SyncNote } from "../SyncNote";
+import "@/styles/plans.css";
+
+type Share = { url: string; synced: boolean; copied: boolean };
 
 export function PlanDetail({ params }: { params: Promise<{ planId: string }> }) {
   const { planId } = use(params);
   const router = useRouter();
   const hydrated = useHydrated();
+  const { ready } = useSyncStatus();
   const plan = usePlans().find((p) => p.id === planId);
-  const [copied, setCopied] = useState(false);
+  const [share, setShare] = useState<Share | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const [drag, setDrag] = useState<{ from: number; over: number | null } | null>(null);
+  const [openNotes, setOpenNotes] = useState<Set<string>>(new Set());
 
   if (!hydrated) return null;
   if (!plan) {
+    // The server may still hand this plan back (localStorage cleared): don't say "not found" before the first sync.
+    if (!ready) return <p role="status" className="body-sm" style={{ color: "var(--ink-muted)" }}>Loading your plan…</p>;
     return (
       <div className="empty">
         <MapPinned aria-hidden />
         <h1 className="title-3">Plan not found</h1>
-        <p className="body-sm">Plans are saved on the device they were made on.</p>
+        <p className="body-sm">We couldn’t find this plan. Plans are saved to this browser and backed up to our server, so try the browser you made it in.</p>
         <Link href="/plans" className="btn btn-secondary">My plans</Link>
       </div>
     );
   }
 
   const urls = routeUrls(plan.items);
+  const total = totalDistanceKm(plan.items);
+
+  async function onShare() {
+    if (!plan) return;
+    setSharing(true);
+    const { url, synced } = await ensureShareUrl(plan.id, window.location.origin);
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(url);
+      copied = true;
+    } catch {
+      // Clipboard blocked: the panel still shows the link to copy by hand.
+    }
+    setShare({ url, synced, copied });
+    setSharing(false);
+  }
 
   return (
     <>
       <Link href="/plans" className="back-link"><ArrowLeft aria-hidden />My plans</Link>
+      <SyncNote />
       <section className="plan" style={{ marginTop: "var(--space-3)" }}>
         <div className="plan-head">
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -42,42 +82,81 @@ export function PlanDetail({ params }: { params: Promise<{ planId: string }> }) 
               className="plan-title-input"
               defaultValue={plan.name}
               key={plan.name}
+              maxLength={80}
               onBlur={(e) => renamePlan(plan.id, e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
-            <p className="plan-sub">
-              {plan.items.length} {plan.items.length === 1 ? "stop" : "stops"}
+            <p className="plan-summary">
+              <span><strong>{plan.items.length}</strong> {plan.items.length === 1 ? "stop" : "stops"}</span>
+              {plan.items.length > 1 && <span>About <strong>{formatDistance(total)}</strong> in total, in a straight line</span>}
             </p>
           </div>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Copy share link"
-            title="Copy share link"
-            onClick={async () => {
-              await navigator.clipboard.writeText(shareUrl(plan, window.location.origin));
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2500);
-            }}
-          >
-            <Copy aria-hidden />
+          <button type="button" className="btn btn-sm btn-secondary" onClick={onShare} disabled={sharing}>
+            <Share2 aria-hidden />
+            {sharing ? "Sharing…" : "Share plan"}
           </button>
         </div>
-        <p role="status" className="body-sm" style={{ margin: 0, color: "var(--violet)", minHeight: copied ? undefined : 0 }}>
-          {copied ? "Share link copied. Anyone with it can view and copy this plan." : ""}
-        </p>
+
+        {share && (
+          <div className="share-panel" role="status">
+            <p>
+              {share.synced
+                ? `${share.copied ? "Link copied. " : ""}Anyone with this link can view the plan, including your notes, and save a copy. They can’t change yours.`
+                : "You’re offline, so this is the longer link (without notes). A short link appears here once you’re back online."}
+            </p>
+            <label className="live" htmlFor="share-url">Share link</label>
+            <input id="share-url" className="share-url" readOnly value={share.url} onFocus={(e) => e.currentTarget.select()} />
+            {!share.copied && (
+              <button
+                type="button"
+                className="btn btn-sm btn-plan"
+                style={{ alignSelf: "flex-start" }}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(share.url);
+                    setShare({ ...share, copied: true });
+                  } catch {
+                    // Leave the selectable field for a manual copy.
+                  }
+                }}
+              >
+                <Copy aria-hidden />
+                Copy link
+              </button>
+            )}
+          </div>
+        )}
 
         {plan.items.length === 0 ? (
           <div className="empty" style={{ padding: "var(--space-6) 0" }}>
-            <p className="body-sm">This plan is empty. Add places with the heart or “Add to plan”.</p>
-            <Link href={`/${plan.destinationSlug}`} className="btn btn-sm btn-secondary">Browse places</Link>
+            <MapPinned aria-hidden />
+            <h2 className="title-3">No stops yet</h2>
+            <p className="body-sm">Browse places and tap “+” or “Add to plan” to build your route.</p>
+            <Link href={plan.destinationSlug ? `/${plan.destinationSlug}` : "/"} className="btn btn-sm btn-primary">Browse places</Link>
           </div>
         ) : (
           <ol className="stops">
             {plan.items.map((item, i) => {
               const next = plan.items[i + 1];
+              const noteOpen = !!item.note || openNotes.has(item.placeId);
               return (
-                <li key={item.placeId}>
+                <li
+                  key={item.placeId}
+                  className="stop-item"
+                  data-dragging={drag?.from === i}
+                  data-over={!!drag && drag.over === i && drag.from !== i}
+                  onDragOver={(e) => {
+                    if (!drag) return;
+                    e.preventDefault();
+                    if (drag.over !== i) setDrag({ ...drag, over: i });
+                  }}
+                  onDrop={(e) => {
+                    if (!drag) return;
+                    e.preventDefault();
+                    reorderItems(plan.id, drag.from, i);
+                    setDrag(null);
+                  }}
+                >
                   <div className="stop">
                     <span className="stop-num" aria-hidden>{i + 1}</span>
                     <span className="stop-thumb">
@@ -88,10 +167,50 @@ export function PlanDetail({ params }: { params: Promise<{ planId: string }> }) 
                       <span className="stop-meta">{categoryName(item.category)}</span>
                     </span>
                     <span className="stop-tools">
+                      <span
+                        className="icon-btn stop-handle"
+                        title="Drag to reorder"
+                        aria-hidden
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.effectAllowed = "move";
+                          e.dataTransfer.setData("text/plain", String(i));
+                          const row = e.currentTarget.closest(".stop-item");
+                          if (row) e.dataTransfer.setDragImage(row, 16, 16);
+                          setDrag({ from: i, over: null });
+                        }}
+                        onDragEnd={() => setDrag(null)}
+                      >
+                        <GripVertical aria-hidden />
+                      </span>
                       <button type="button" className="icon-btn" aria-label={`Move ${item.name} up`} disabled={i === 0} onClick={() => moveItem(plan.id, i, -1)}><ChevronUp aria-hidden /></button>
                       <button type="button" className="icon-btn" aria-label={`Move ${item.name} down`} disabled={i === plan.items.length - 1} onClick={() => moveItem(plan.id, i, 1)}><ChevronDown aria-hidden /></button>
-                      <button type="button" className="icon-btn" aria-label={`Remove ${item.name}`} onClick={() => removeFromPlan(plan.id, item.placeId)}><X aria-hidden /></button>
+                      <button type="button" className="icon-btn" aria-label={`Remove ${item.name}`} onClick={() => removeFromPlan(plan.id, item)}><X aria-hidden /></button>
                     </span>
+                  </div>
+                  <div className="stop-note">
+                    {noteOpen ? (
+                      <>
+                        <label className="live" htmlFor={`note-${i}`}>Note for {item.name}</label>
+                        <textarea
+                          id={`note-${i}`}
+                          className="stop-note-input"
+                          rows={2}
+                          maxLength={MAX_NOTE}
+                          placeholder="A note for yourself (opening time, what to order…)"
+                          defaultValue={item.note ?? ""}
+                          key={item.note ?? ""}
+                          onBlur={(e) => {
+                            if (e.target.value.trim() !== (item.note ?? "")) setNote(plan.id, item, e.target.value);
+                            if (!e.target.value.trim()) setOpenNotes((s) => { const n = new Set(s); n.delete(item.placeId); return n; });
+                          }}
+                        />
+                      </>
+                    ) : (
+                      <button type="button" className="note-btn" onClick={() => setOpenNotes((s) => new Set(s).add(item.placeId))}>
+                        Add a note<span className="live"> for {item.name}</span>
+                      </button>
+                    )}
                   </div>
                   {next && (
                     <div className="leg">
@@ -105,12 +224,19 @@ export function PlanDetail({ params }: { params: Promise<{ planId: string }> }) 
           </ol>
         )}
 
+        {plan.items.length > 0 && plan.destinationSlug && (
+          <Link href={`/${plan.destinationSlug}`} className="btn btn-sm btn-ghost plan-more">
+            <Plus aria-hidden />
+            Add more places
+          </Link>
+        )}
+
         {urls.length > 0 && (
           <div className="route-parts">
             {urls.map((url, i) => (
               <a key={url} className="btn btn-primary" href={url} target="_blank" rel="noopener noreferrer">
                 <Route aria-hidden />
-                {urls.length === 1 ? (plan.items.length === 1 ? "Navigate in Google Maps" : "Open route in Google Maps") : `Open route part ${i + 1} of ${urls.length}`}
+                {routePartLabel(i, urls.length, plan.items.length)}
               </a>
             ))}
           </div>

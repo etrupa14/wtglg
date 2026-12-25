@@ -21,7 +21,8 @@ npm run db:seed                  # sample data (idempotent, safe to re-run)
 npm run dev                      # http://localhost:3000
 ```
 
-Check it is wired up: <http://localhost:3000/api/health> should return `{"ok":true,"db":"up","postgis":"..."}`.
+Check it is wired up: <http://localhost:3000/api/health> should return `{"ok":true}` (HTTP 200). If the database or
+PostGIS is not reachable it returns `{"ok":false}` with HTTP 503; the reason is only in the server log.
 
 ## Local services (`compose.yaml`)
 
@@ -31,6 +32,8 @@ Check it is wired up: <http://localhost:3000/api/health> should return `{"ok":tr
 | `storage` | `adobe/s3mock` | 9090 | S3-compatible stand-in for photo storage, bucket `wtglg-photos`, no auth |
 | `mail` | `axllent/mailpit` | 1025 (SMTP), 8025 (inbox UI) | Catches every email, e.g. staff sign-in links |
 
+- CI uses the same services with pinned images (`adobe/s3mock` by digest, `axllent/mailpit:v1.30.1`); the local
+  `compose.yaml` still uses `latest` for S3Mock and Mailpit.
 - Start one service only: `docker compose up -d db`
 - Data lives in the `pgdata` and `storage` volumes. `docker compose down -v` wipes them.
 
@@ -43,8 +46,8 @@ Copy `web/.env.example` to `web/.env`. The defaults work with `compose.yaml` as 
 |---|---|---|---|
 | `DATABASE_URL` | Postgres connection string | `postgres://wtglg:wtglg@localhost:5432/wtglg` | Built by `deploy/compose.prod.yaml` from `POSTGRES_PASSWORD`; not set by hand |
 | `APP_URL` | Public URL of the app (links in emails) | `http://localhost:3000` | `https://<your domain>` |
-| `BETTER_AUTH_SECRET` | Signs staff session cookies. Generate with `openssl rand -base64 32` | A dev-only placeholder | A fresh random secret. Changing it signs everyone out |
-| `BETTER_AUTH_URL` | Base URL better-auth uses for callbacks | `http://localhost:3000` | Same as `APP_URL` |
+| `BETTER_AUTH_SECRET` | Signs staff session cookies. Generate with `openssl rand -base64 32` | A dev-only placeholder | A fresh random secret of at least 32 characters. A production server refuses to start with a shorter or placeholder value. Changing it signs everyone out |
+| `BETTER_AUTH_URL` | Base URL better-auth uses for callbacks | `http://localhost:3000` | Same as `APP_URL`. Must start with `https://` or a production server refuses to start (`http://localhost` / `http://127.0.0.1` are allowed for local and CI runs of the production build) |
 | `ADMIN_EMAIL` | Bootstrap: this address becomes the first admin on first sign-in, but only while no admin exists | `admin@example.com` | The owner's address |
 | `SMTP_HOST` | SMTP server | `localhost` (Mailpit) | Amazon SES SMTP endpoint for the region, e.g. `email-smtp.ap-northeast-1.amazonaws.com` |
 | `SMTP_PORT` | SMTP port. 465 = TLS; anything else upgrades with STARTTLS when offered | `1025` | `587` |
@@ -100,7 +103,9 @@ npm run db:seed          # (re)load sample data
   (as in the Docker image build), reads fall back to empty results after a short timeout instead of failing the build.
 
 CI (`.github/workflows/ci.yml`) runs lint, typecheck, migrate, unit/integration tests, seed, build, e2e and a health
-check against the same three services, then checks that the Docker image builds.
+check against the same three services (pinned image versions), then checks that the Docker image builds. Dependabot
+(`.github/dependabot.yml`) opens weekly update PRs for GitHub Actions, the `web/` npm packages (minor and patch grouped)
+and the `web/` Docker base images.
 
 ## Design tokens and styles
 
@@ -117,7 +122,7 @@ Photo processing runs on **pg-boss**, a queue stored in Postgres (schema `pgboss
 workers start inside the Next.js server from `src/instrumentation.ts` (Node runtime only, not during `next build`).
 
 - Turn them off with `JOBS_DISABLED=1` (enqueueing then does nothing either).
-- Queue `photo.process`: 5 retries with backoff, 2 jobs at a time per process.
+- Queue `photo.process`: 5 retries with backoff, 1 job at a time per process (image decoding is memory-hungry).
 - There is no separate worker process: if the web server is not running, nothing is processed.
 
 ## Signing in locally
@@ -128,7 +133,9 @@ workers start inside the Next.js server from `src/instrumentation.ts` (Node runt
 4. As admin, invite moderators from **Staff**. They sign in the same way; the first sign-in activates them.
 
 The sign-in page answers the same way for every address, so it never reveals who is staff. If no email arrives, the
-address is not staff, is disabled, or you asked more than 3 times in a minute.
+address is not staff, is disabled, or a rate limit was hit: 5 requests per hour per address, or 10 per 10 minutes per
+client IP. Locally there is no Caddy to set `X-Forwarded-For`, so all local requests share one IP bucket. The limits
+live in memory: restarting the dev server resets them.
 
 ## Secrets policy
 
@@ -154,4 +161,5 @@ address is not staff, is disabled, or you asked more than 3 times in a minute.
 | Photos upload but never get variants | Workers are off (`JOBS_DISABLED=1`) or the dev server is not running; check the server log for `[jobs]` |
 | HEIC (iPhone) photos rejected | Not supported: sharp's prebuilt binaries cannot decode HEIC. Allowed: JPEG, PNG, WebP up to 15 MB |
 | Odd build or route errors after switching branches | Stop the dev server, `rm -rf web/.next`, start again |
+| `npm run start` fails with `Insecure auth configuration: ...` | The production build checks `BETTER_AUTH_SECRET` (≥ 32 characters, not a placeholder unless the URL is localhost) and `BETTER_AUTH_URL` (https, or `http://localhost` / `http://127.0.0.1`). Fix the values in `.env` |
 | `npm run e2e` cannot find Chrome | Install Google Chrome (locally Playwright uses the installed Chrome, not a downloaded browser) |

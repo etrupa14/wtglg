@@ -1,5 +1,5 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { session, user } from "@/db/schema";
 import { writeAudit } from "@/lib/audit";
@@ -8,6 +8,20 @@ import { normalizeEmail } from "./access";
 
 /** Staff management. Callers pass the acting staff member; every function re-checks "staff.manage". */
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string; field?: string };
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Locks every admin row (in id order, so concurrent changes queue instead of deadlocking) and returns
+ * the ids of the active ones. Call before locking the target row. Two admins demoting each other at
+ * the same moment therefore serialise, and the second sees the first one's result.
+ */
+async function lockActiveAdmins(tx: Tx): Promise<string[]> {
+  const admins = await tx.select({ id: user.id, status: user.status }).from(user).where(eq(user.role, "admin")).orderBy(asc(user.id)).for("update");
+  return admins.filter((a) => a.status === "active").map((a) => a.id);
+}
+
+const lastAdmin = { ok: false, error: "There must be at least one active admin." } as const;
 
 const forbidden = { ok: false, error: "You don't have permission to manage staff." } as const;
 
@@ -42,9 +56,11 @@ export async function changeRole(actor: StaffActor, staffId: string, role: Staff
   if (!can(actor, "staff.manage")) return forbidden;
   if (staffId === actor.id) return { ok: false, error: "You can't change your own role." };
   return db.transaction(async (tx) => {
+    const activeAdmins = await lockActiveAdmins(tx);
     const [before] = await tx.select().from(user).where(eq(user.id, staffId)).for("update");
     if (!before) return { ok: false, error: "Staff member not found." } as const;
     if (before.role === role) return { ok: true } as const;
+    if (before.role === "admin" && activeAdmins.every((id) => id === staffId)) return lastAdmin;
     await tx.update(user).set({ role }).where(eq(user.id, staffId));
     await writeAudit(tx, {
       actor: { type: "staff", id: actor.id },
@@ -63,10 +79,12 @@ export async function setDisabled(actor: StaffActor, staffId: string, disabled: 
   if (!can(actor, "staff.manage")) return forbidden;
   if (staffId === actor.id) return { ok: false, error: "You can't disable your own account." };
   return db.transaction(async (tx) => {
+    const activeAdmins = await lockActiveAdmins(tx);
     const [before] = await tx.select().from(user).where(eq(user.id, staffId)).for("update");
     if (!before) return { ok: false, error: "Staff member not found." } as const;
     const status = disabled ? "disabled" : before.emailVerified ? "active" : "invited";
     if (before.status === status) return { ok: true } as const;
+    if (disabled && before.role === "admin" && activeAdmins.every((id) => id === staffId)) return lastAdmin;
     await tx.update(user).set({ status }).where(eq(user.id, staffId));
     if (disabled) await tx.delete(session).where(eq(session.userId, staffId));
     await writeAudit(tx, {

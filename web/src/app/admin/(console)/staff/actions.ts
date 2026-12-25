@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireCan } from "@/lib/auth/session";
 import { requestSignInLink } from "@/lib/auth/link";
 import { changeRole, inviteStaff, setDisabled } from "@/lib/auth/staff-admin";
+import { errorCode } from "@/lib/log";
 import { failed, invalid, type ActionState } from "../../_lib/form";
 import { STAFF_ROLES, inviteSchema } from "../../_lib/schemas";
 import { z } from "zod";
@@ -21,7 +22,7 @@ export async function invite(_prev: ActionState, formData: FormData): Promise<Ac
   try {
     await requestSignInLink(result.email, await headers(), { awaitSend: true });
   } catch (err) {
-    console.error("[staff] invite email failed:", err instanceof Error ? err.message : err);
+    console.error("[staff] invite email failed:", errorCode(err));
     message = `Invited ${result.email}, but the email could not be sent. Ask them to request a link on the sign-in page.`;
   }
   revalidatePath("/admin/staff");

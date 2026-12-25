@@ -25,7 +25,7 @@ services:
 
   storage:
     # S3-compatible stand-in for local development only (no auth; production uses Amazon S3).
-    image: adobe/s3mock:latest
+    image: adobe/s3mock@sha256:ab01a6946750f451ca215a47e91030695b260e4003b8a5a6201d25029b8fca92  # same pin as CI
     restart: unless-stopped
     user: root  # the image's default user can't write to the named volume
     environment:
@@ -38,7 +38,7 @@ services:
       - storage:/data
 
   mail:
-    image: axllent/mailpit:latest
+    image: axllent/mailpit:v1.30.1  # same pin as CI
     restart: unless-stopped
     ports:
       - "1025:1025"

@@ -3,7 +3,12 @@ import type { PhotoVariant } from "@/db/schema";
 
 export const VARIANT_WIDTHS = [480, 960, 1600] as const;
 const WEBP_QUALITY = 80;
-const MAX_PIXELS = 100_000_000;
+// 40 megapixels: above any phone camera, far below a decompression bomb.
+const MAX_PIXELS = 40_000_000;
+const ALLOWED_FORMATS: readonly string[] = ["jpeg", "png", "webp"];
+
+// Decoded pixel buffers are large and uploads are one-off: don't keep them (or file handles) cached.
+sharp.cache(false);
 
 export type ProcessedVariant = Omit<PhotoVariant, "key"> & { buffer: Buffer };
 export type ProcessedImage = {
@@ -21,7 +26,11 @@ export type ProcessedImage = {
  * narrower than the smallest width yields one variant at its own width.
  */
 export async function processImage(input: Buffer): Promise<ProcessedImage> {
-  const base = () => sharp(input, { limitInputPixels: MAX_PIXELS, failOn: "error" }).rotate();
+  const options = { limitInputPixels: MAX_PIXELS, failOn: "error" } as const;
+  // Decide by what the bytes really are, not by the claimed content type (SVG, GIF, TIFF, ... are out).
+  const { format } = await sharp(input, options).metadata();
+  if (!format || !ALLOWED_FORMATS.includes(format)) throw new Error(`Unsupported image format: ${format ?? "unknown"}`);
+  const base = () => sharp(input, options).rotate();
   const { data, info } = await base().toBuffer({ resolveWithObject: true });
   const width = info.width;
   const height = info.height;

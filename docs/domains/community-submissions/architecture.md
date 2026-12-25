@@ -1,63 +1,70 @@
 # Community submissions — architecture
 
-**Planned (M6).** Solid edges exist today; dashed edges are planned.
-
 ```mermaid
 flowchart LR
   G[Guest browser]
-  SUBMIT[/submit page<br/>planned/]
-  API[Guest-scoped mutation API<br/>planned]
-  GS[Guest session cookie<br/>planned M5]
-  RL[Rate limit<br/>planned]
+  PP[Place page<br/>SuggestEditLink]
+  SUG[/suggest<br/>SuggestPlaceForm/]
+  EDIT[/suggest/edit?place=dest/slug<br/>EditPlaceForms/]
+  ACT[Server actions<br/>app/suggest/actions.ts]
+  GS[ensureGuest<br/>lib/guests/session.ts]
+  SVC[submitNewPlace / submitEdit / submitReport<br/>lib/submissions/service.ts]
+  RL[ipLimiter<br/>lib/rate-limit.ts]
   FM[findMatches<br/>lib/places/matches.ts]
-  PI[requestPhotoUpload<br/>lib/photos/intake.ts]
-  S3[(Object storage)]
   SUB[(submissions)]
   GU[(guests)]
-  Q[/admin/queue<br/>moderation/]
+  Q[/admin/queue<br/>lib/submissions/review.ts/]
+  PS[createPlace / updatePlace / hidePlace<br/>lib/places/service.ts]
 
-  G -.-> SUBMIT -.-> API
-  API -.-> GS -.-> GU
-  API -.-> RL
-  API -.-> FM
-  API -.-> SUB
-  API -.-> PI
-  PI --> S3
-  SUB -.-> Q
+  G --> SUG --> ACT
+  G --> PP --> EDIT --> ACT
+  ACT --> GS --> GU
+  ACT --> SVC
+  SVC --> RL
+  SVC --> FM
+  SVC --> SUB
+  SUB --> Q --> PS
 ```
 
-## Existing building blocks
+## web
 
-| Component | Path | Responsibility today |
+| Component | Path | Responsibility |
 |---|---|---|
-| Submissions table | `web/src/db/schema.ts` (`submissions`) | Columns ready; no reader/writer in code |
-| Guests table | `web/src/db/schema.ts` (`guests`) | `id`, `created_at`, `last_seen_at`; no server code creates rows yet |
-| Photo intake | `web/src/lib/photos/intake.ts` | `requestPhotoUpload` accepts `submittedBy: { guestId }`, requires `rightsConfirmed === true`, creates a `pending` photo, audits as `guest` |
-| Duplicate search | `web/src/lib/places/matches.ts` | `findMatches` — to fill `submissions.match_candidates` |
-| Place creation | `web/src/lib/places/service.ts` | `createPlace` accepts a `guest` actor (always `pending`; `approve` refused) |
-| Audit | `web/src/lib/audit.ts` | `actor.type = "guest"` supported |
-| Client plans store | `web/src/lib/plans/store.ts` | Random guest id in `localStorage` (not yet server-side) |
+| Suggest a place page | `web/src/app/suggest/page.tsx`, `_components/SuggestPlaceForm.tsx` | Destination (active ones), name, category, pin, area, address, "What makes it good?", links. Linked from the header (`components/AppHeader.tsx`) |
+| Suggest an edit / report page | `web/src/app/suggest/edit/page.tsx`, `_components/EditPlaceForms.tsx` | Looks the place up by `?place=<destination>/<slug>` (`findPublicPlace`, approved places only); two independent forms: "Change the details" and "Report a problem" |
+| Place-page link | `web/src/components/SuggestEditLink.tsx`, used in `web/src/app/[city]/[place]/page.tsx` | "Suggest an edit or report a problem" |
+| Form shell | `web/src/app/suggest/_components/PublicForm.tsx` | Field errors, success panel, hidden honeypot field `company` |
+| Server actions | `web/src/app/suggest/actions.ts` | `suggestPlace`, `suggestEdit`, `reportPlace`: honeypot check, `ensureGuest()`, client IP via `clientIp(headers())`, maps service errors to form state; unknown errors logged by error code only |
+| Intake service | `web/src/lib/submissions/service.ts` | Validates, checks limits (`LIMITS`), computes duplicates, inserts the row + `submission.create` audit in one transaction |
+| Schemas | `web/src/lib/submissions/schemas.ts` | `newPlaceSchema`, `editSchema` (`EDITABLE_FIELDS`), `reportSchema` (`REPORT_REASONS`), `decisionNoteSchema` |
+| Pin parsing | `web/src/lib/submissions/location.ts` | `parseLocation` (pure, no I/O), `isShortMapsLink`, `inPhilippines` (`PH_BOUNDS`), `mapsPinUrl` |
+| Form options | `web/src/lib/submissions/options.ts` | `listSuggestOptions` (active destinations, categories), `findPublicPlace` |
+| Review service | `web/src/lib/submissions/review.ts` | Queue list/counts/detail and approve/reject/merge — see [moderation](../moderation/architecture.md) |
+| Errors | `web/src/lib/submissions/errors.ts` | `SubmissionValidationError` (with `fieldErrors`), `SubmissionRateLimitError`, `SubmissionNotFoundError`, `SubmissionStateError`, `SubmissionForbiddenError` |
+| Guest session | `web/src/lib/guests/session.ts` | `ensureGuest()` creates the `guests` row and the `wtg_guest` cookie (only in actions); `getGuestId()` is read-only |
+| Rate limiter | `web/src/lib/rate-limit.ts` | `createRateLimiter` (process-local sliding window), `clientIp` |
+| Public tag | `web/src/lib/data/index.ts` | Places with `is_community_pick` get the `community` tag |
+| Tests | `web/src/lib/submissions/submissions.test.ts`, `location.test.ts` | Intake, limits, review decisions; pin parsing |
 
 ## Data model — `submissions`
 
 | Column | Meaning |
 |---|---|
-| `kind` | `new_place` \| `edit` \| `photo` \| `report` |
-| `origin` | `community` for guest input (`staff` and `import` are the other routes) |
-| `place_id` | Existing place for `edit` / `photo` / `report`; null for `new_place`. Cascade-deleted with the place |
-| `payload` | jsonb — proposed data (place fields, edit patch, photo id, report reason) |
+| `kind` | `new_place` \| `edit` \| `photo` \| `report`. Code writes `new_place`, `edit`, `report`; `photo` is unused (photos have their own status and review page) |
+| `origin` | `community` for guest input (`staff` and `import` exist in the enum; nothing writes them yet) |
+| `place_id` | Existing place for `edit` / `report`; null for `new_place` until approved/merged, then set to the created/target place. Cascade-deleted with the place |
+| `payload` | jsonb — see below. Visitor-supplied: rendered as text, never HTML |
 | `guest_id` | Submitting guest (set null if the guest row is removed) |
-| `staff_id`, `source_import_id` | Used by the other origins |
-| `match_candidates` | jsonb `{ placeId, score, reasons }[]` computed at intake |
+| `staff_id`, `source_import_id` | For the other origins (unused) |
+| `match_candidates` | jsonb `{ placeId, score, reasons }[]` from `findMatches` at intake (`new_place` only) |
 | `status` | `pending` (default) \| `approved` \| `rejected` \| `merged` |
-| `reviewed_by_id`, `reviewed_at`, `decision_note` | Moderator decision |
-| `created_at` | Queue order; index `(status, created_at)` |
+| `reviewed_by_id`, `reviewed_at`, `decision_note` | Staff decision |
+| `created_at` | Queue order and the per-guest daily count; index `(status, created_at)` |
 
-## Planned components (from `docs/plans/mvp-build-plan.md` §5)
+### Payloads
 
-| Component | Planned path |
+| Kind | Payload |
 |---|---|
-| Submit page | `app/(public)/submit/page.tsx` — "Suggest a place / photo" |
-| Guest mutations | `app/api/` — upload presign, guest-scoped mutations |
-| Guest cookie | `lib/guest/` — issue/verify signed cookie |
-| Moderation logic | currently `lib/places/service.ts`; plan mentions `lib/moderation/` |
+| `new_place` | `{ name, destinationId, categoryId, lat, lng, area, address, description, why, links[] }` (pin rounded to 6 decimals; up to 5 links) |
+| `edit` | `{ changes: { <field>: value, lat?, lng? }, note }` — only fields that differ from the current place |
+| `report` | `{ reason: closed \| duplicate \| inappropriate \| other, note }` |

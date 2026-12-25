@@ -74,9 +74,11 @@ flowchart TB
 | `listCategories()` | `cacheLife("hours")`, tag `categories` | All categories by `sort_order`, name |
 | `listPlaces(slug?)` | `minutes`, tag `destination:<slug>` or `places` | Approved places in active destinations with approved photos |
 | `getPlace(dest, slug)` | `minutes`, tag `destination:<dest>` | One place or null |
+| `getPlacesByRefs(refs)` | `minutes`, tag `destination:<dest>` per referenced destination | Many places in one query (shared plans), in ref order, unknown/unpublished/duplicate refs dropped |
+| `getPlaceRedirect(dest, oldSlug)` | `minutes`, tags of the old and the target destination | Current `{ destinationSlug, slug }` of a renamed/merged published place, or null |
 | `listTopPicks(limit)` / `listRecentPhotos(limit)` | `minutes`, `places` | Tagged places / first photo per place — unused by pages |
 | `listDestinationParams()` / `listPlaceParams()` | via the above | Static params, placeholder when empty |
-| `revalidatePublicData(slugs)` | — | `revalidateTag(tag, { expire: 0 })` for `places` + each `destination:<slug>` |
+| `revalidatePublicData(slugs)` | — | `revalidateTag(tag, { expire: 0 })` for `places`, `categories` and each `destination:<slug>` |
 
 `queryPublicPlaces` does two queries (places joined to destinations and categories, then photos `IN (...)`), no N+1. Photo URLs via `photoSrc` (`web/src/lib/photos/url.ts`): absolute keys as-is (Wikimedia sample), otherwise `PHOTO_PUBLIC_BASE_URL` + variant key (960 px target).
 

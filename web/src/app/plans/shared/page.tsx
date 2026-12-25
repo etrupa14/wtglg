@@ -2,12 +2,14 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, MapPinned } from "lucide-react";
-import { getDestination, getPlace } from "@/lib/data";
+import { getDestination, getPlacesByRefs } from "@/lib/data";
 import { categoryName } from "@/lib/categories";
 import { toPlanItem } from "@/components/plan-item";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import { routeUrls } from "@/lib/maps";
 import { CopyPlanButton } from "./CopyPlanButton";
+
+const MAX_STOPS = 20;
 
 export const metadata: Metadata = { title: "Shared plan" };
 
@@ -25,12 +27,14 @@ export default function SharedPlanPage({ searchParams }: PageProps<"/plans/share
 async function SharedPlan({ searchParams }: { searchParams: PageProps<"/plans/shared">["searchParams"] }) {
   const sp = await searchParams;
   const name = typeof sp.name === "string" ? sp.name.slice(0, 80) : "Shared plan";
-  // A repeated stop is dropped: stops are keyed by place.
-  const refs = [...new Set(typeof sp.stops === "string" ? sp.stops.split(",") : [])].slice(0, 50);
-  const places = (await Promise.all(refs.map((ref) => {
-    const [city, slug] = ref.split("/");
-    return city && slug ? getPlace(city, slug) : null;
-  }))).filter((p) => p !== null).filter((p, i, all) => all.findIndex((q) => q.id === p.id) === i); // two refs can resolve to one place
+  // A repeated stop is dropped: stops are keyed by place. Capped, and resolved in one query.
+  const refs = [...new Set(typeof sp.stops === "string" ? sp.stops.split(",") : [])]
+    .slice(0, MAX_STOPS)
+    .flatMap((ref) => {
+      const [destinationSlug, slug, ...rest] = ref.split("/");
+      return destinationSlug && slug && !rest.length ? [{ destinationSlug, slug }] : [];
+    });
+  const places = await getPlacesByRefs(refs);
 
   if (!places.length) {
     return (
