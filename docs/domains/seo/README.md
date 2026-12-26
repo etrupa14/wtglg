@@ -122,7 +122,7 @@ SEO uses (place JSON-LD `image`, the place share card, the score's photo factors
 - Canonicals are set on place, landing and city pages.
 - OG image: `[city]/[place]/opengraph-image.tsx` uses a permitted cover, else the brand card.
 - JSON-LD: LocalBusiness subtypes (CafeOrCoffeeShop, Restaurant, ExerciseGym, SportsActivityLocation, ClothingStore, BarOrPub, MusicVenue), BreadcrumbList and ItemList (landing pages; name + url, no image).
-- `app/sitemap.ts` has lastmod.
+- `app/sitemap.ts` has lastmod. It is rendered on request (`connection()`), never at build: the Docker image is built without the database, so a prerendered sitemap listed only the home page after each deploy.
 - `app/robots.ts` disallows `/admin`, `/plans`, `/p/`, `/preview` and `/api/`.
 
 ## Admin
