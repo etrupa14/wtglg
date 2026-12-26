@@ -1,12 +1,12 @@
 # Production image for the wtglg web app (Next.js standalone server).
 # Built for linux/amd64 (AWS Lightsail is x86_64) in CI; works on arm64 too.
 
-FROM node:22-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
@@ -18,7 +18,7 @@ RUN APP_URL=$APP_URL npm run build
 # One-off runner for migrations and the reference seed (no sample data):
 #   docker compose run --rm migrate                                  (migrations, default)
 #   docker compose run --rm migrate npx tsx scripts/seed.ts          (reference data)
-FROM node:22-alpine AS migrate
+FROM node:26-alpine AS migrate
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json drizzle.config.ts ./
@@ -29,7 +29,7 @@ COPY src/lib/photos/source.ts ./src/lib/photos/
 COPY scripts/seed.ts scripts/connect.ts scripts/reference-data.ts ./scripts/
 CMD ["npx", "drizzle-kit", "migrate"]
 
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 RUN addgroup -S app && adduser -S app -G app
