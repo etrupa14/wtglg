@@ -13,7 +13,7 @@ export async function AdminShell({ children }: { children: ReactNode }) {
   const staff = await requireStaff();
   const waiting = await reviewCount(staff);
   const items = [
-    { href: "/admin/places", label: "Places", show: canAnywhere(staff, "place.edit") },
+    { href: "/admin/places", label: "Places", show: canAnywhere(staff, "place.contribute") },
     { href: "/admin/review", label: "Review", show: canAnywhere(staff, "submission.review") || canAnywhere(staff, "photo.approve") || canAnywhere(staff, "place.edit"), count: waiting },
     { href: "/admin/neighbourhoods", label: "Neighbourhoods", show: canAnywhere(staff, "neighbourhood.manage") },
     { href: "/admin/seo", label: "SEO", show: canAnywhere(staff, "place.edit") },

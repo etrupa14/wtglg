@@ -3,7 +3,7 @@ import { and, asc, count, desc, eq, ilike, inArray, ne, type SQL } from "drizzle
 import { db } from "@/db";
 import { auditLog, businessInvites, categories, destinations, photos, neighbourhoods, placeIdentifiers, planItems, places, seoPlaceScores, slugRedirects, user } from "@/db/schema";
 import type { Staff } from "@/lib/auth/session";
-import { can } from "@/lib/permissions";
+import { can, canAnywhere } from "@/lib/permissions";
 import { photoSrc } from "@/lib/photos/url";
 import { suggestedNeighbourhoods } from "@/lib/neighbourhoods/suggestions";
 import { listTagGroups, placeTagSlugs } from "@/lib/places";
@@ -16,10 +16,10 @@ export const PAGE_SIZE = 25;
 /** Escapes `%`, `_` and `\` so user text is matched literally by LIKE. */
 export const escapeLike = (v: string) => v.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-/** Destinations this staff member may edit places in (all for admins and unscoped moderators). */
+/** Destinations this staff member may add places in (all when they have no scopes). */
 export async function editableDestinations(staff: Staff) {
   const rows = await db.select({ id: destinations.id, name: destinations.name }).from(destinations).orderBy(asc(destinations.sortOrder), asc(destinations.name));
-  return rows.filter((d) => can(staff, "place.edit", { destinationId: d.id }));
+  return rows.filter((d) => can(staff, "place.contribute", { destinationId: d.id }));
 }
 
 /** The active tags by group, for the editor's chips (it shows the groups that apply to the chosen category). */
@@ -32,12 +32,14 @@ export async function allTagGroups(): Promise<TagGroupOption[]> {
 
 export const allCategories = () => db.select({ id: categories.id, name: categories.name }).from(categories).orderBy(asc(categories.sortOrder), asc(categories.name));
 
-export async function listPlaceRows(filters: z.infer<typeof listFilterSchema>, destinationIds: string[]) {
+/** The places list. Collaborators see only the places they added. */
+export async function listPlaceRows(filters: z.infer<typeof listFilterSchema>, destinationIds: string[], staff: Staff) {
   const { q, destination, category, status, page } = filters;
   const allowed = destination ? destinationIds.filter((id) => id === destination) : destinationIds;
   if (!allowed.length) return { rows: [], total: 0 };
   const where: SQL | undefined = and(
     inArray(places.destinationId, allowed),
+    canAnywhere(staff, "place.edit") ? undefined : eq(places.createdById, staff.id),
     q ? ilike(places.name, `%${escapeLike(q)}%`) : undefined,
     category ? eq(places.categoryId, category) : undefined,
     // Merged places are gone for everyday work; they appear when asked for.
@@ -183,8 +185,9 @@ export async function neighbourhoodPickerData(staff: Staff, destinationIds: stri
     : [];
   const byCity: Record<string, { id: string; name: string; aliases: string[] }[]> = {};
   for (const r of rows) (byCity[r.destinationId] ??= []).push({ id: r.id, name: r.name, aliases: r.aliases });
-  const neighbourhoodCities = destinationIds.filter((id) => can(staff, "neighbourhood.manage", { destinationId: id }));
-  // Well-known names not added yet, only where this staff member may add them.
+  // Anyone who can add places here may name a new one; without neighbourhood.manage it is saved as text for the reviewer.
+  const neighbourhoodCities = destinationIds.filter((id) => can(staff, "place.contribute", { destinationId: id }));
+  // Well-known names not added yet.
   const cities = neighbourhoodCities.length
     ? await db.select({ id: destinations.id, slug: destinations.slug }).from(destinations).where(inArray(destinations.id, neighbourhoodCities))
     : [];

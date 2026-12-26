@@ -15,6 +15,7 @@
 | M6 | `/suggest/edit`: suggest an edit / report a problem; "Suggest an edit or report a problem" link on the place page | ✅ Live |
 | M6 | Limits: 5 submissions/day per guest (database), 20/day per IP (in-process); honeypot | ✅ Live |
 | M6 | Review in `/admin/queue` (tabs, duplicates, merge, approve with overrides, partial edit approval, report handled/hide, reject with note) | ✅ Live (see [moderation](../moderation/README.md)) |
+| _(no ticket)_ | Optional nickname on `/suggest`, and an optional email asked only after sending (stored on `guests`, unverified, reviewers only) | ✅ Built 2026-12-27 |
 | _(no ticket)_ | "My suggestions" page for a guest | ❌ Not implemented |
 
 ## Apps involved

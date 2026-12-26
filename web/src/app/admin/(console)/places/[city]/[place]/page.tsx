@@ -4,7 +4,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { Check, ExternalLink, ImagePlus, Images } from "lucide-react";
 import { requireStaff } from "@/lib/auth/session";
 import { facebookFetchEnabled } from "@/lib/feature-flags";
-import { can } from "@/lib/permissions";
+import { can, canEditPlace, canViewPlace } from "@/lib/permissions";
 import { getMainPhoto } from "@/lib/photos/admin";
 import { adminPlacePath, isUuid, placeIdFromAdminPath } from "@/lib/places/admin-path";
 import { seoScoreFor } from "@/lib/seo/admin";
@@ -48,11 +48,13 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/ad
   const id = await placeIdFromAdminPath(city, slug);
   const detail = id ? await getPlaceDetail(id) : null;
   // Unknown id and "not yours" look the same.
-  if (!detail || !can(staff, "place.edit", { destinationId: detail.place.destinationId })) notFound();
+  if (!detail || !canViewPlace(staff, detail.place)) notFound();
 
   const { place } = detail;
   const { saved } = await searchParams;
   const banner = typeof saved === "string" ? SAVED[saved] : undefined;
+  const canEdit = canEditPlace(staff, place);
+  const editor = can(staff, "place.edit", { destinationId: place.destinationId });
   const canApprove = can(staff, "place.approve", { destinationId: place.destinationId });
   const [categories, tags, mainPhoto, seo, hoods] = await Promise.all([
     allCategories(),
@@ -71,7 +73,7 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/ad
         <div className="place-title">
           <h1 className="admin-h1">{place.name}</h1>
           <StatusBadge status={place.status} />
-          <Link href="/admin/seo" title={seo?.missing[0] ?? "SEO score"} className="score-link"><ScoreChip score={seo?.score} /></Link>
+          {editor && <Link href="/admin/seo" title={seo?.missing[0] ?? "SEO score"} className="score-link"><ScoreChip score={seo?.score} /></Link>}
         </div>
         <p className="help">{detail.destinationName} · {detail.categoryName}</p>
         <div className="as-detail-links">
@@ -95,9 +97,9 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/ad
         </span>
         <span className="pm-hero-text">
           <strong>{mainPhoto ? "Main photo" : "No main photo yet"}</strong>
-          <span className="help">{mainPhoto ? "Shown first on the place page and on cards." : "Upload photos and approve one to show it first."}</span>
+          <span className="help">{mainPhoto ? "Shown first on the place page and on cards." : canApprove ? "Upload photos and approve one to show it first." : "Add a few photos. We pick the main one at review."}</span>
         </span>
-        <span className="pm-hero-cta">Manage photos</span>
+        <span className="pm-hero-cta">{canEdit ? "Manage photos" : "See photos"}</span>
       </Link>
 
       {banner && (
@@ -111,17 +113,17 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/ad
       {merged ? (
         <p className="help">
           This place was merged and can&apos;t be edited.{" "}
-          {detail.mergedInto ? (
+          {detail.mergedInto && editor ? (
             <>Edit <Link className="admin-link" href={`/admin/places/${detail.mergedInto.citySlug}/${detail.mergedInto.slug}`}>{detail.mergedInto.name}</Link> instead.</>
           ) : null}
         </p>
       ) : canApprove ? (
         <StatusActions placeId={place.id} status={place.status} />
       ) : (
-        <p className="help">You can edit this place but not change its status.</p>
+        <p className="help">{canEdit ? "Waiting for review. You can keep editing it and adding photos until then." : "This one has been reviewed, so you can't change it here anymore. Spotted something? Tell an admin."}</p>
       )}
 
-      {!merged && (
+      {!merged && canEdit && (
         <PlaceEditor
           // Re-mount after a save so the form starts from what was saved (and shows no unsaved changes).
           key={place.updatedAt.toISOString()}

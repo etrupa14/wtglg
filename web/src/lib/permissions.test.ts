@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { can, canAnywhere, type Action, type StaffActor } from "./permissions";
+import { can, canAnywhere, canEditPlace, canViewPlace, type Action, type StaffActor } from "./permissions";
 
 const staff = (over: Partial<StaffActor> = {}): StaffActor => ({
   id: "s1",
@@ -92,5 +92,33 @@ describe("can()", () => {
       const m = staff({ scopedDestinationIds: ["d1"] });
       for (const a of ADMIN_ONLY) expect(can(m, a, { destinationId: "d1" })).toBe(false);
     });
+  });
+});
+
+describe("collaborators", () => {
+  const c = staff({ role: "collaborator" });
+  const place = (over = {}) => ({ destinationId: "d1", status: "pending", createdById: "s1", ...over });
+
+  it("may add places and nothing else", () => {
+    expect(can(c, "place.contribute", { destinationId: "d1" })).toBe(true);
+    for (const a of [...ADMIN_ONLY, ...SHARED, "neighbourhood.manage" as const]) expect(can(c, a, { destinationId: "d1" })).toBe(false);
+  });
+
+  it("may change only their own place, only while it waits, and still look at it after", () => {
+    expect(canEditPlace(c, place())).toBe(true);
+    for (const status of ["approved", "rejected", "hidden", "merged"]) {
+      expect(canEditPlace(c, place({ status }))).toBe(false);
+      expect(canViewPlace(c, place({ status }))).toBe(true);
+    }
+    for (const createdById of ["s2", null]) {
+      expect(canEditPlace(c, place({ createdById }))).toBe(false);
+      expect(canViewPlace(c, place({ createdById }))).toBe(false);
+    }
+    expect(canEditPlace(staff({ role: "collaborator", status: "disabled" }), place())).toBe(false);
+    expect(canEditPlace(staff({ role: "collaborator", scopedDestinationIds: ["d2"] }), place())).toBe(false);
+  });
+
+  it("changes nothing for moderators", () => {
+    expect(canEditPlace(staff(), place({ status: "approved", createdById: "s2" }))).toBe(true);
   });
 });

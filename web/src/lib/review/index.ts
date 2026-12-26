@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, count, eq, inArray, isNotNull, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { destinations, photoPermissions, photos, places } from "@/db/schema";
+import { destinations, photoPermissions, photos, places, user } from "@/db/schema";
 import { canAnywhere, type StaffActor } from "../permissions";
 import { PLATFORM_LABEL } from "../imports/url";
 import { ATTENTION_LABEL, inviteAttentionCount, listInviteAttention } from "../invites/attention";
@@ -43,7 +43,7 @@ export type ReviewItem = {
   createdAt: Date;
   /** The existing screen where this item is decided. */
   href: string;
-  /** One line on what is asked, when the label alone doesn't say (business replies). */
+  /** One line of context when the label alone doesn't say it (business replies, who sent or added a place). */
   detail?: string;
   /** Business replies: whether the place is "Owner verified" now. */
   ownerVerified?: boolean;
@@ -73,6 +73,7 @@ function fromSubmission(item: QueueItem): ReviewItem {
     placeName: item.kind === "new_place" ? str(item.payload.name) || "Untitled suggestion" : (item.place?.name ?? "Deleted place"),
     destinationId: item.destinationId,
     destinationName: item.destinationName,
+    ...(item.guest?.nickname ? { detail: `From ${item.guest.nickname}` } : {}),
     createdAt: item.createdAt,
     href: `/admin/queue/${item.id}`,
   };
@@ -98,9 +99,10 @@ export async function listReview(staff: StaffActor, filters: { destinationId?: s
       : [],
     canAnywhere(staff, "place.edit")
       ? db
-          .select({ id: places.id, placeName: places.name, destinationId: destinations.id, destinationName: destinations.name, createdAt: places.createdAt })
+          .select({ id: places.id, placeName: places.name, destinationId: destinations.id, destinationName: destinations.name, createdAt: places.createdAt, addedBy: user.name })
           .from(places)
           .innerJoin(destinations, eq(destinations.id, places.destinationId))
+          .leftJoin(user, eq(user.id, places.createdById))
           .where(and(eq(places.status, "pending"), destinationId ? eq(places.destinationId, destinationId) : undefined, scopeOf(staff, places.destinationId)))
           .orderBy(asc(places.createdAt))
           .limit(MAX_ROWS)
@@ -119,7 +121,7 @@ export async function listReview(staff: StaffActor, filters: { destinationId?: s
     placeName: a.placeName, destinationId: a.destinationId, destinationName: a.destinationName, createdAt: a.respondedAt, href: `/admin/places/${a.placeId}`,
   }));
   const draftItems: ReviewItem[] = draftRows.map((p) => ({
-    key: `draft:${p.id}`, type: "draft", label: REVIEW_TYPE_LABEL.draft, placeName: p.placeName,
+    key: `draft:${p.id}`, type: "draft", label: REVIEW_TYPE_LABEL.draft, ...(p.addedBy ? { detail: `Added by ${p.addedBy}` } : {}), placeName: p.placeName,
     destinationId: p.destinationId, destinationName: p.destinationName, createdAt: p.createdAt, href: `/admin/places/${p.id}`,
   }));
 

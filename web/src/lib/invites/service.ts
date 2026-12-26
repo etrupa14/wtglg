@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, ne, notExists, or } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
@@ -396,6 +396,30 @@ export type Preview =
     };
 
 /**
+ * Photos our team added after an open link was made: they join it, so a link sent early doesn't stay without photos.
+ * Photos that existed when the link was made and were left out stay out, and a collaborator's photo waits until
+ * staff approved it (the business's yes would otherwise publish it unreviewed).
+ */
+function latePhotos(executor: Pick<typeof db, "select">, invite: Pick<InviteRow, "id" | "placeId" | "createdAt">) {
+  return executor
+    .select({ photo: photos })
+    .from(photos)
+    .innerJoin(user, eq(user.id, photos.submittedByStaffId))
+    .where(
+      and(
+        eq(photos.placeId, invite.placeId),
+        gt(photos.createdAt, invite.createdAt),
+        isNotNull(photos.processedAt),
+        ne(photos.status, "rejected"),
+        or(eq(photos.status, "approved"), ne(user.role, "collaborator")),
+        notExists(executor.select({ id: businessInvitePhotos.photoId }).from(businessInvitePhotos).where(and(eq(businessInvitePhotos.inviteId, invite.id), eq(businessInvitePhotos.photoId, photos.id)))),
+      ),
+    )
+    .orderBy(desc(photos.isCover), asc(photos.sortOrder), asc(photos.createdAt))
+    .limit(MAX_PHOTOS);
+}
+
+/**
  * Everything the preview page shows for a token. Read-only (opening is recorded separately, from the
  * browser, so link-preview bots don't count as "opened"). Photos are private, so their URLs are short-lived.
  */
@@ -418,13 +442,14 @@ export async function getPreview(token: string): Promise<Preview> {
   }
 
   const p = found.place;
-  const [photoRows, labels] = await Promise.all([
+  const [offeredRows, late, labels] = await Promise.all([
     db
       .select({ photo: photos, uploadedByBusiness: businessInvitePhotos.uploadedByBusiness })
       .from(businessInvitePhotos)
       .innerJoin(photos, eq(photos.id, businessInvitePhotos.photoId))
       .where(and(eq(businessInvitePhotos.inviteId, row.id), ne(photos.status, "rejected")))
       .orderBy(desc(photos.isCover), asc(photos.sortOrder), asc(photos.createdAt)),
+    latePhotos(db, row),
     db
       .select({ slug: tags.slug, label: tags.label, icon: tags.icon })
       .from(placeTags)
@@ -433,6 +458,7 @@ export async function getPreview(token: string): Promise<Preview> {
       .where(and(eq(placeTags.placeId, p.id), eq(tags.active, true)))
       .orderBy(asc(tagGroups.sortOrder), asc(tags.sortOrder), asc(tags.label)),
   ]);
+  const photoRows = [...offeredRows, ...late.map(({ photo }) => ({ photo, uploadedByBusiness: false }))];
   const toPreview = async ({ photo, uploadedByBusiness }: (typeof photoRows)[number]): Promise<PreviewPhoto> => ({
     id: photo.id,
     src: await previewUrlFor(photo, 960),
@@ -544,6 +570,10 @@ export async function respond(token: string, input: RespondInput, ctx: RequestCo
     const [place] = await tx.select().from(places).where(eq(places.id, row.placeId));
     if (!place) throw new InviteError("not_found", "This link isn't valid.");
 
+    // Photos added after the link was made become part of it once the business answers about them. One that arrived
+    // while the page was open isn't in the answer, so it is left alone rather than counted as a no.
+    const answeredLate = (await latePhotos(tx, row)).map((l) => l.photo.id).filter((id) => id in data.photos);
+    if (answeredLate.length) await tx.insert(businessInvitePhotos).values(answeredLate.map((photoId) => ({ inviteId: row.id, photoId }))).onConflictDoNothing();
     const offered = await tx.select().from(businessInvitePhotos).where(and(eq(businessInvitePhotos.inviteId, row.id), eq(businessInvitePhotos.uploadedByBusiness, false)));
     const unknown = Object.keys(data.photos).filter((id) => !offered.some((o) => o.photoId === id));
     if (unknown.length) throw new InviteError("invalid", "Those photos aren't part of this preview.", { photos: "Those photos aren't part of this preview." });

@@ -45,6 +45,7 @@ import { isSeoPermittedPhoto } from "@/lib/seo/photo-rights";
 const run = randomUUID().slice(0, 8);
 const adminId = `bi-admin-${run}`;
 const modId = `bi-mod-${run}`;
+const collabId = `bi-collab-${run}`;
 const BASE = "http://localhost:3000";
 const HERE = { lat: 9.7869, lng: 126.1563 };
 
@@ -102,6 +103,7 @@ beforeAll(async () => {
   await db.insert(user).values([
     { id: adminId, name: "Admin", email: `${adminId}@example.test`, role: "admin", status: "active" },
     { id: modId, name: "Mod", email: `${modId}@example.test`, role: "moderator", status: "active" },
+    { id: collabId, name: "Collab", email: `${collabId}@example.test`, role: "collaborator", status: "active" },
   ]);
   const [a, b] = await db
     .insert(destinations)
@@ -131,7 +133,7 @@ afterAll(async () => {
   await db.delete(guests).where(inArray(guests.id, [guestId, otherGuestId]));
   await db.delete(destinations).where(inArray(destinations.id, [destA, destB]));
   await db.delete(categories).where(eq(categories.id, categoryId));
-  await db.delete(user).where(inArray(user.id, [adminId, modId]));
+  await db.delete(user).where(inArray(user.id, [adminId, modId, collabId]));
 });
 
 describe("tokens", () => {
@@ -427,6 +429,32 @@ describe("answering", () => {
     expect(err).toBeInstanceOf(InviteError);
     expect((err as InviteError).fieldErrors).toMatchObject({ name: expect.any(String), contact: expect.any(String) });
     await expect(respond(token, { decision: "approve", ...who, contact: "+63 917 123 4567" })).resolves.toMatchObject({ decision: "approve" });
+  });
+
+  it("photos our team adds after the link was made show up on it, and can be answered", async () => {
+    const place = await makePlace("Early Link Cafe");
+    const leftOut = await makePhoto(place.id);
+    const created = await createInvite(admin, place.id, { baseUrl: BASE });
+    const token = tokenOf(created.link);
+    const [yes, no, unready, fromCollaborator] = [await makePhoto(place.id), await makePhoto(place.id), await makePhoto(place.id, { processed: false }), await makePhoto(place.id)];
+    await db.update(photos).set({ submittedByStaffId: collabId }).where(eq(photos.id, fromCollaborator));
+
+    const shown = async () => {
+      const p = await getPreview(token);
+      return p.state === "open" ? p.photos.map((x) => x.id).sort() : p.state;
+    };
+    expect(await shown()).toEqual([yes, no].sort());
+    for (const id of [leftOut, unready, fromCollaborator]) {
+      await expect(respond(token, { decision: "approve", ...who, photos: { [id]: true } })).rejects.toMatchObject({ code: "invalid" });
+    }
+
+    const arrivedMeanwhile = await makePhoto(place.id, { status: "approved" });
+    await respond(token, { decision: "approve", ...who, photos: { [yes]: true, [no]: false } });
+    const rows = await db.select().from(photos).where(eq(photos.placeId, place.id));
+    const status = (id: string) => rows.find((r) => r.id === id)?.status;
+    expect([yes, no, leftOut, fromCollaborator, arrivedMeanwhile].map(status)).toEqual(["approved", "pending", "pending", "pending", "approved"]);
+    const perms = await db.select().from(photoPermissions).where(inArray(photoPermissions.photoId, rows.map((r) => r.id)));
+    expect(perms.map((p) => p.photoId)).toEqual([yes]);
   });
 
   it("rejects photos that weren't part of the preview", async () => {

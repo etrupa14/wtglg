@@ -2,6 +2,7 @@ import { ImageResponse } from "next/og";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PLACEHOLDER_PARAM, listPlaceParams } from "@/lib/data";
+import { shareImage } from "@/lib/photos/share-image";
 import { permittedCover } from "@/lib/seo/structured-data";
 import { placeWhere } from "@/lib/where";
 import { resolveCityPath } from "../_views/resolve";
@@ -31,7 +32,8 @@ export default async function Image({ params }: { params: Promise<{ city: string
   if (found?.kind === "place") {
     title = found.place.name;
     line = placeWhere(found.place, found.destination.name);
-    photo = permittedCover(found.place)?.src;
+    const cover = permittedCover(found.place)?.src;
+    photo = cover && (await shareImage(cover, size));
   } else if (found?.kind === "landing") {
     // Landing pages are text-first: always the brand card, never a photo.
     const n = found.landing.entries.length + found.landing.others.length;

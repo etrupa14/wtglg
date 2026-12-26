@@ -9,6 +9,7 @@ import { invite, updateRole, updateStatus } from "./actions";
 export const metadata: Metadata = { title: "Staff" };
 
 const ROLE_OPTIONS = [
+  { value: "collaborator", label: "Collaborator" },
   { value: "moderator", label: "Moderator" },
   { value: "admin", label: "Admin" },
 ] as const;
@@ -29,8 +30,9 @@ export default async function StaffPage() {
           <div className="admin-grid">
             <TextField name="name" label="Name" autoComplete="off" />
             <TextField name="email" label="Email" type="email" autoComplete="off" />
-            <SelectField name="role" label="Role" options={ROLE_OPTIONS} initial="moderator" />
+            <SelectField name="role" label="Role" options={ROLE_OPTIONS} initial="collaborator" />
           </div>
+          <p className="help">Collaborators add places and photos for you to review. Moderators can also publish. Admins can do everything.</p>
           <div className="admin-actions"><SubmitButton>Send invite</SubmitButton></div>
         </ActionForm>
       </section>

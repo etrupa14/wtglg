@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { ShieldCheck } from "lucide-react";
 import { listSuggestOptions } from "@/lib/submissions";
+import { getGuestProfile } from "@/lib/guests/profile";
 import { SuggestPlaceForm } from "./_components/SuggestPlaceForm";
 
 export default function SuggestPage() {
@@ -25,11 +26,13 @@ export default function SuggestPage() {
 async function SuggestForm() {
   // Load the options per request (not at build time): the image is built without a database.
   await connection();
-  const options = await listSuggestOptions();
+  const [options, guest] = await Promise.all([listSuggestOptions(), getGuestProfile()]);
   return (
     <SuggestPlaceForm
       destinations={options.destinations.map((d) => ({ value: d.id, label: `${d.name}, ${d.province}` }))}
       categories={options.categories.map((c) => ({ value: c.id, label: c.name }))}
+      nickname={guest?.nickname ?? ""}
+      hasEmail={Boolean(guest?.email)}
     />
   );
 }

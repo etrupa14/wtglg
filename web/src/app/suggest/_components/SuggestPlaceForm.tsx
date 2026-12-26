@@ -2,13 +2,15 @@
 
 import { useState } from "react";
 import { AlertCircle, Crosshair, ExternalLink, Link2, Loader2, MapPin, X } from "lucide-react";
+import { NICKNAME_MAX } from "@/lib/guests/fields";
 import { inPhilippines, isShortMapsLink, mapsPinUrl, parseLocation } from "@/lib/submissions/location";
 import { suggestPlace } from "../actions";
+import { LeaveEmail } from "./LeaveEmail";
 import { Card, Field, PublicForm, RadioGroup, SelectInput, TextArea, TextInput, useFormState } from "./PublicForm";
 
 type Option = { value: string; label: string };
 
-export function SuggestPlaceForm({ destinations, categories }: { destinations: Option[]; categories: Option[] }) {
+export function SuggestPlaceForm({ destinations, categories, nickname, hasEmail }: { destinations: Option[]; categories: Option[]; nickname: string; hasEmail: boolean }) {
   return (
     <PublicForm
       action={suggestPlace}
@@ -16,6 +18,7 @@ export function SuggestPlaceForm({ destinations, categories }: { destinations: O
       successText="Someone on the team will check it before anything appears on the site. Good suggestions usually show up within a few days."
       againLabel="Suggest another place"
       next={{ href: "/", label: "Back to exploring" }}
+      afterSuccess={<LeaveEmail known={hasEmail} />}
     >
       <Card id="place" title="The place" description="What is it and where?">
         <SelectInput name="destinationId" label="Destination" placeholder="Choose a destination" options={destinations} />
@@ -32,6 +35,10 @@ export function SuggestPlaceForm({ destinations, categories }: { destinations: O
       <Card id="why" title="Why go?" description="A sentence or two: what to order, when to go, why you'd send a friend.">
         <TextArea name="why" label="What makes it good?" maxLength={600} />
         <TextArea name="links" label="Links" optional rows={2} help="Facebook, Instagram or website, one per line. Helps us avoid duplicates." />
+      </Card>
+
+      <Card id="you" title="And you?" description="No account, no password. Pick any name you like.">
+        <TextInput name="nickname" label="What should we call you?" optional maxLength={NICKNAME_MAX} autoComplete="nickname" initial={nickname} help="Only our small team sees it. We'll remember it on this device." />
       </Card>
     </PublicForm>
   );

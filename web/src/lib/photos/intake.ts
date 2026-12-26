@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { destinations, photos, places, type PhotoVariant } from "@/db/schema";
 import { writeAudit } from "@/lib/audit";
-import { can, type StaffActor } from "@/lib/permissions";
+import { can, canEditPlace, type PlaceAccess, type StaffActor } from "@/lib/permissions";
 import { loadStaffActor } from "./actor";
 import { revalidatePublicData } from "@/lib/data";
 import { enqueueSeoRefresh } from "@/lib/seo/queue";
@@ -86,10 +86,10 @@ export async function requestGuestPhotoUpload(input: PhotoUploadRequest, guestId
   return createPhotoUpload({ ...rest, publishWhenReady: false }, { guestId });
 }
 
-/** Step 1 for staff. `staff` is the actor from `requireStaff()`; they must be allowed to edit places in the place's destination. */
+/** Step 1 for staff. `staff` is the actor from `requireStaff()`; they must be allowed to edit the place (`canEditPlace`). */
 export async function requestStaffPhotoUpload(input: PhotoUploadRequest, staff: StaffActor) {
   return createPhotoUpload(input, { staffId: staff.id }, {
-    mayUpload: (destinationId) => can(staff, "place.edit", { destinationId }),
+    mayUpload: (place) => canEditPlace(staff, place),
     mayPublish: (destinationId) => can(staff, "photo.approve", { destinationId }),
   });
 }
@@ -98,7 +98,7 @@ export async function requestStaffPhotoUpload(input: PhotoUploadRequest, staff: 
 async function createPhotoUpload(
   input: PhotoUploadRequest,
   submittedBy: PhotoSubmitter,
-  staffRules?: { mayUpload: (destinationId: string) => boolean; mayPublish: (destinationId: string) => boolean },
+  staffRules?: { mayUpload: (place: PlaceAccess) => boolean; mayPublish: (destinationId: string) => boolean },
 ) {
   if (input.rightsConfirmed !== true) {
     throw new PhotoIntakeError("rights_required", "Confirm you took this photo or have permission to share it.");
@@ -114,12 +114,12 @@ async function createPhotoUpload(
   }
 
   const [place] = await db
-    .select({ id: places.id, name: places.name, status: places.status, destinationId: places.destinationId })
+    .select({ id: places.id, name: places.name, status: places.status, destinationId: places.destinationId, createdById: places.createdById })
     .from(places)
     .where(eq(places.id, data.placeId))
     .limit(1);
   if (!place) throw new PhotoIntakeError("place_not_found", "Place not found.");
-  if (staffRules && !staffRules.mayUpload(place.destinationId)) throw new PhotoIntakeError("forbidden", "You can't add photos to this place.");
+  if (staffRules && !staffRules.mayUpload(place)) throw new PhotoIntakeError("forbidden", "You can't add photos to this place.");
   // Permission is checked here, at request time; the job checks again (as the uploader) before approving.
   if (publishWhenReady === true && !staffRules?.mayPublish(place.destinationId)) {
     throw new PhotoIntakeError("forbidden", "You can't publish photos for this destination.");

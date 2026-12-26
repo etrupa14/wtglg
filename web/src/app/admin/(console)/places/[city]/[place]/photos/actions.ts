@@ -3,8 +3,8 @@
 import { headers } from "next/headers";
 import { z } from "zod";
 import { requireStaff } from "@/lib/auth/session";
-import { can } from "@/lib/permissions";
-import { uploadProgress, destinationIdOfPlace, type UploadProgress } from "@/lib/photos/admin";
+import { can, canViewPlace } from "@/lib/permissions";
+import { uploadProgress, placeAccess, type UploadProgress } from "@/lib/photos/admin";
 import { reorderPhotos, setPhotosStatus, type BatchStatusResult } from "@/lib/photos/batch";
 import { PhotoIntakeError, confirmPhotoUploaded, requestStaffPhotoUpload, setCoverPhoto } from "@/lib/photos/intake";
 import { failure, parseUploadInput } from "@/lib/photos/result";
@@ -17,7 +17,7 @@ const HOUR = 60 * 60 * 1000;
 const perStaff = createRateLimiter({ windowMs: HOUR, max: 150 });
 const perIp = createRateLimiter({ windowMs: HOUR, max: 300 });
 
-/** Step 1 for staff. The actor comes from the session; requestStaffPhotoUpload checks place.edit (and photo.approve for "publish when ready") for the place's destination. */
+/** Step 1 for staff. The actor comes from the session; requestStaffPhotoUpload checks canEditPlace (and photo.approve for "publish when ready") for the place's destination. */
 export async function requestStaffUpload(raw: unknown): Promise<RequestUploadResult> {
   const staff = await requireStaff();
   try {
@@ -44,13 +44,13 @@ export async function confirmStaffUpload(photoId: unknown): Promise<ConfirmUploa
 
 const placeIdSchema = z.uuid();
 
-/** Processing progress of photos just uploaded to this place (polled by the batch uploader). Needs place.edit or photo.approve here. */
+/** Processing progress of photos just uploaded to this place (polled by the batch uploader). Needs to be able to open the place, or photo.approve here. */
 export async function photoProgressAction(placeId: unknown, ids: unknown): Promise<UploadProgress[]> {
   const staff = await requireStaff();
   const parsed = placeIdSchema.safeParse(placeId);
   if (!parsed.success) return [];
-  const destinationId = await destinationIdOfPlace(parsed.data);
-  if (!destinationId || !(can(staff, "place.edit", { destinationId }) || can(staff, "photo.approve", { destinationId }))) return [];
+  const place = await placeAccess(parsed.data);
+  if (!place || !(canViewPlace(staff, place) || can(staff, "photo.approve", { destinationId: place.destinationId }))) return [];
   return uploadProgress(parsed.data, ids);
 }
 

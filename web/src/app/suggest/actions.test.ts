@@ -6,7 +6,10 @@ const m = vi.hoisted(() => ({
   expand: vi.fn(async (raw: string) => raw),
   ensureGuest: vi.fn(async () => "11111111-1111-4111-8111-111111111111"),
   submitNewPlace: vi.fn(async () => {}),
+  saveNickname: vi.fn(async () => {}),
+  saveEmail: vi.fn(async () => {}),
 }));
+vi.mock("@/lib/guests/profile", () => ({ saveGuestNickname: m.saveNickname, saveGuestEmail: m.saveEmail }));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-forwarded-for": m.ip }),
   cookies: async () => ({ get: () => (m.hasGuest ? { value: "11111111-1111-4111-8111-111111111111" } : undefined), set: vi.fn() }),
@@ -17,12 +20,13 @@ vi.mock("@/lib/guests/session", async () => {
   const { createRateLimiter } = await import("@/lib/rate-limit");
   const limiter = createRateLimiter({ windowMs: 10 * 60_000, max: 20 });
   return {
+    getGuestId: async () => (m.hasGuest ? "11111111-1111-4111-8111-111111111111" : null),
     ensureGuestWithinLimit: async (ip: string) => (!m.hasGuest && !limiter.allow(ip) ? null : m.ensureGuest()),
   };
 });
 vi.mock("@/lib/submissions", async (orig) => ({ ...(await orig<typeof import("@/lib/submissions")>()), submitNewPlace: m.submitNewPlace }));
 
-import { suggestPlace } from "./actions";
+import { leaveEmail, suggestPlace } from "./actions";
 
 const form = (extra: Record<string, string> = {}) => {
   const f = new FormData();
@@ -34,6 +38,8 @@ beforeEach(() => {
   m.expand.mockClear();
   m.ensureGuest.mockClear();
   m.submitNewPlace.mockClear();
+  m.saveNickname.mockClear();
+  m.saveEmail.mockClear();
   m.hasGuest = false;
 });
 
@@ -74,6 +80,37 @@ describe("suggest actions: limits run before any work", () => {
     m.ip = "198.51.100.50";
     expect(await suggestPlace({}, form({ company: "Acme" }))).toMatchObject({ ok: true });
     expect(m.expand).not.toHaveBeenCalled();
+    expect(m.ensureGuest).not.toHaveBeenCalled();
+  });
+});
+
+describe("nickname, then email", () => {
+  const GUEST = "11111111-1111-4111-8111-111111111111";
+
+  it("remembers the nickname with the suggestion, and a failed save doesn't lose the suggestion", async () => {
+    m.ip = "198.51.100.60";
+    expect(await suggestPlace({}, form({ nickname: " kape lord " }))).toMatchObject({ ok: true });
+    expect(m.saveNickname).toHaveBeenCalledWith(GUEST, "kape lord");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    m.saveNickname.mockRejectedValueOnce(new Error("db"));
+    expect(await suggestPlace({}, form({ nickname: "x" }))).toMatchObject({ ok: true });
+    log.mockRestore();
+  });
+
+  it("a nickname that is too long is refused before anything is sent", async () => {
+    m.ip = "198.51.100.61";
+    expect((await suggestPlace({}, form({ nickname: "a".repeat(41) }))).fieldErrors).toHaveProperty("nickname");
+    expect(m.submitNewPlace).not.toHaveBeenCalled();
+  });
+
+  it("saves an email only for someone who already has a guest id", async () => {
+    m.ip = "198.51.100.62";
+    expect((await leaveEmail({}, form({ email: "ana@example.com" }))).ok).toBeUndefined();
+    expect(m.saveEmail).not.toHaveBeenCalled();
+    m.hasGuest = true;
+    expect((await leaveEmail({}, form({ email: "nope" }))).fieldErrors).toHaveProperty("email");
+    expect(await leaveEmail({}, form({ email: "Ana@Example.com" }))).toMatchObject({ ok: true });
+    expect(m.saveEmail).toHaveBeenCalledWith(GUEST, "ana@example.com");
     expect(m.ensureGuest).not.toHaveBeenCalled();
   });
 });

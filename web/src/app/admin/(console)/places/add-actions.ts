@@ -24,7 +24,7 @@ export type StartAdd = Exclude<PageCheck, { status: "new" }> | { status: "ready"
  * and does that page already belong to a place? Read-only; nothing is fetched from Facebook.
  */
 export async function checkFacebookPage(link: string): Promise<PageCheck> {
-  const staff = await requireCanAnywhere("place.edit");
+  const staff = await requireCanAnywhere("place.contribute");
   const checked = checkPageLink(link);
   if (!checked.ok) return { status: "invalid", message: checked.message };
   const existing = await placeByFacebookIdentifier(checked.identifier);
@@ -39,7 +39,7 @@ export async function checkFacebookPage(link: string): Promise<PageCheck> {
 export async function startAddPlace(link: string): Promise<StartAdd> {
   const checked = await checkFacebookPage(link);
   if (checked.status !== "new") return checked;
-  const staff = await requireCanAnywhere("place.edit");
+  const staff = await requireCanAnywhere("place.contribute");
   const ref = checkPageLink(link);
   const canFetch = ref.ok && facebookFetchEnabled() && fetchLimiter.allow(staff.id);
   const result = canFetch ? await fetchPage({ ref: ref.ref, pageUrl: ref.pageUrl }) : null;

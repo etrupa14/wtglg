@@ -4,7 +4,7 @@
  * `@/lib/auth/session`.
  */
 
-export type StaffRole = "admin" | "moderator";
+export type StaffRole = "admin" | "moderator" | "collaborator";
 export type StaffStatus = "invited" | "active" | "disabled";
 
 export type StaffActor = {
@@ -22,6 +22,9 @@ export type Action =
   | "staff.manage"
   | "destination.manage"
   | "category.manage"
+  /** Add places as drafts, and work on your own drafts until they are reviewed (see `canEditPlace`). */
+  | "place.contribute"
+  /** Edit any place, published ones included. */
   | "place.edit"
   | "place.approve"
   /** Add, rename, alias and merge a city's neighbourhoods (Places → Neighbourhoods, and "add new" in the place editor). */
@@ -34,11 +37,13 @@ type Rule = { roles: readonly StaffRole[]; scoped: boolean };
 
 const ADMIN: readonly StaffRole[] = ["admin"];
 const STAFF: readonly StaffRole[] = ["admin", "moderator"];
+const EVERYONE: readonly StaffRole[] = ["admin", "moderator", "collaborator"];
 
 const RULES: Record<Action, Rule> = {
   "staff.manage": { roles: ADMIN, scoped: false },
   "destination.manage": { roles: ADMIN, scoped: false },
   "category.manage": { roles: ADMIN, scoped: false },
+  "place.contribute": { roles: EVERYONE, scoped: true },
   "place.edit": { roles: STAFF, scoped: true },
   "place.approve": { roles: STAFF, scoped: true },
   "neighbourhood.manage": { roles: STAFF, scoped: true },
@@ -76,4 +81,25 @@ export function canAnywhere(staff: StaffActor | null | undefined, action: Action
   if (!staff || staff.status !== "active") return false;
   const rule = RULES[action];
   return !!rule && rule.roles.includes(staff.role);
+}
+
+/** What the ownership rules need to know about a place. */
+export type PlaceAccess = { destinationId: string; status: string; createdById: string | null };
+
+const isOwn = (staff: StaffActor, place: PlaceAccess) =>
+  can(staff, "place.contribute", { destinationId: place.destinationId }) && place.createdById === staff.id;
+
+/**
+ * May they change this place and add photos to it? `place.edit` covers any place. A collaborator may only change a
+ * place they added themselves, and only while it waits for review: once it is decided, it is out of their hands.
+ */
+export function canEditPlace(staff: StaffActor | null | undefined, place: PlaceAccess): boolean {
+  if (!staff) return false;
+  return can(staff, "place.edit", { destinationId: place.destinationId }) || (isOwn(staff, place) && place.status === "pending");
+}
+
+/** May they open this place in the staff area? Collaborators can still look at their own after it was decided. */
+export function canViewPlace(staff: StaffActor | null | undefined, place: PlaceAccess): boolean {
+  if (!staff) return false;
+  return can(staff, "place.edit", { destinationId: place.destinationId }) || isOwn(staff, place);
 }

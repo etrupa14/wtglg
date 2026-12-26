@@ -113,6 +113,13 @@
       "when": 1798244390250,
       "tag": "0015_photo_source",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798302913470,
+      "tag": "0016_collaborators_nicknames",
+      "breakpoints": true
     }
   ]
 }

@@ -122,6 +122,9 @@
 .fm-success-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--radius-pill); background: var(--success-tint); color: var(--success); }
 .fm-success-icon svg { width: 28px; height: 28px; }
 .fm-success-title { margin: 0; font: 800 24px/32px var(--font-sans); letter-spacing: -0.02em; color: var(--ink); }
+.fm-email { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; max-width: 420px; margin-top: var(--space-3); text-align: left; }
+.fm-email-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.fm-email-row .input { flex: 1 1 200px; }
 .fm-success-actions { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; max-width: 320px; margin-top: var(--space-3); }
 
 /* Photo uploader */

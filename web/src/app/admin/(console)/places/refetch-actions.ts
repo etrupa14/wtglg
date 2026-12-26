@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { placeIdentifiers, places } from "@/db/schema";
 import { requireStaff } from "@/lib/auth/session";
 import { FACEBOOK_FETCH_OFF, facebookFetchEnabled } from "@/lib/feature-flags";
-import { can } from "@/lib/permissions";
+import { canEditPlace } from "@/lib/permissions";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { FETCH_MESSAGES, fetchPage, parsePageLink } from "@/lib/imports/facebook";
 import { prefillFromPage, type Prefill } from "./add-flow";
@@ -21,8 +21,8 @@ export type Refetch = { ok: true; prefill: Prefill } | { ok: false; message: str
 export async function refetchFromFacebook(placeId: string): Promise<Refetch> {
   const staff = await requireStaff();
   if (!facebookFetchEnabled()) return { ok: false, message: FACEBOOK_FETCH_OFF };
-  const [place] = await db.select({ destinationId: places.destinationId }).from(places).where(eq(places.id, placeId)).limit(1);
-  if (!place || !can(staff, "place.edit", { destinationId: place.destinationId })) return { ok: false, message: "You can't edit this place." };
+  const [place] = await db.select({ destinationId: places.destinationId, status: places.status, createdById: places.createdById }).from(places).where(eq(places.id, placeId)).limit(1);
+  if (!place || !canEditPlace(staff, place)) return { ok: false, message: "You can't edit this place." };
 
   const [id] = await db
     .select({ value: placeIdentifiers.valueNormalized })

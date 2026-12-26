@@ -49,8 +49,13 @@ export default async function SubmissionPage({ params }: PageProps<"/admin/queue
         </div>
       </div>
       <p className="help">
-        {item.destinationName ?? "Unknown destination"} · from {item.origin === "community" ? "a visitor" : item.origin === "import" ? "a staff import" : item.origin} · {age(item.createdAt)}
+        {item.destinationName ?? "Unknown destination"} · from {item.origin === "community" ? (item.guest?.nickname ?? "a visitor") : item.origin === "import" ? "a staff import" : item.origin} · {age(item.createdAt)}
       </p>
+      {item.guest?.email && (
+        <p className="help">
+          They left an email: <a className="admin-link" href={`mailto:${item.guest.email}`}>{item.guest.email}</a>. Not verified, and only for replying about what they sent.
+        </p>
+      )}
 
       {item.source && (
         <section className="admin-card" aria-labelledby="source">

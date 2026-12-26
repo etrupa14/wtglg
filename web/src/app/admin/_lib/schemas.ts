@@ -74,7 +74,7 @@ export const categorySchema = z.object({
   sortOrder: int("Sort order"),
 });
 
-export const STAFF_ROLES = ["admin", "moderator"] as const;
+export const STAFF_ROLES = ["admin", "moderator", "collaborator"] as const;
 
 export const emailSchema = z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address.").max(254));
 

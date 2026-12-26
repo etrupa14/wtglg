@@ -24,6 +24,7 @@ export function PublicForm({
   againLabel,
   submitLabel = "Send for review",
   next,
+  afterSuccess,
 }: {
   action: Action;
   children: ReactNode;
@@ -32,6 +33,8 @@ export function PublicForm({
   againLabel: string;
   submitLabel?: string;
   next?: Next;
+  /** Shown under the thank-you, e.g. an optional follow-up question. */
+  afterSuccess?: ReactNode;
 }) {
   const [round, setRound] = useState(0);
   return (
@@ -39,7 +42,7 @@ export function PublicForm({
       key={round}
       action={action}
       submitLabel={submitLabel}
-      success={<SuccessPanel title={successTitle} text={successText} againLabel={againLabel} again={() => setRound((r) => r + 1)} next={next} />}
+      success={<SuccessPanel title={successTitle} text={successText} againLabel={againLabel} again={() => setRound((r) => r + 1)} next={next}>{afterSuccess}</SuccessPanel>}
     >
       {children}
     </FormBody>
@@ -90,14 +93,17 @@ function Submit({ label }: { label: string }) {
   );
 }
 
-function SuccessPanel({ title, text, again, againLabel, next }: { title: string; text: string; again: () => void; againLabel: string; next?: Next }) {
+function SuccessPanel({ title, text, again, againLabel, next, children }: { title: string; text: string; again: () => void; againLabel: string; next?: Next; children?: ReactNode }) {
   return (
-    <div className="fm-success" role="status">
+    <div className="fm-success">
       <span className="fm-success-icon">
         <Check aria-hidden />
       </span>
-      <h2 className="fm-success-title">{title}</h2>
-      <p className="page-sub">{text}</p>
+      <div role="status">
+        <h2 className="fm-success-title">{title}</h2>
+        <p className="page-sub">{text}</p>
+      </div>
+      {children}
       <div className="fm-success-actions">
         {next && (
           <Link href={next.href} className="btn btn-plan">

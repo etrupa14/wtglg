@@ -44,7 +44,7 @@ export default function PrivacyPage() {
 
       <h2 id="short-version">1. The short version</h2>
       <ul>
-        <li>Visitors don&apos;t have accounts. We ask for a name and contact only when you send a removal request or answer for a business.</li>
+        <li>Visitors don&apos;t have accounts. A nickname and email with a suggestion are optional. We only require a name and contact when you send a removal request or answer for a business.</li>
         <li>One cookie holds a random id so your saved plans come back. No ads, no analytics, no trackers, no selling.</li>
         <li>Your location stays on your phone unless you choose to send a pin with a suggestion.</li>
         <li>Photos are published without camera or location data.</li>
@@ -75,7 +75,7 @@ export default function PrivacyPage() {
       <ul>
         <li>
           <strong>A random guest id</strong>, created the first time you do one of these things and kept in a cookie. It isn&apos;t linked
-          to your name, email or device. We use it to give you your plans back, to limit how much one visitor can send per day, and to
+          to your name, email or device, unless you choose to add a nickname or email below. We use it to give you your plans back, to limit how much one visitor can send per day, and to
           keep a record of who sent what to the review team.
         </li>
         <li>
@@ -86,6 +86,15 @@ export default function PrivacyPage() {
           <strong>Suggestions, edits and reports</strong>: what you type, and the map pin if you add one. &ldquo;Use my location&rdquo; only
           fills in the pin on the form; it is sent only when you submit. If you paste a shortened Google Maps link, our server asks
           Google where it leads, to find the pin (Google sees our server, not you).
+        </li>
+      </ul>
+
+      <h3>If you tell us who you are with a suggestion (optional)</h3>
+      <ul>
+        <li>
+          <strong>A nickname</strong>, so the review team knows what to call you, and <strong>an email</strong> if you leave one after
+          sending. We use the email only to ask or reply about what you sent. Both are kept with your guest id, seen only by our
+          review team and never shown on the site. Ask us any time to remove them.
         </li>
       </ul>
 
@@ -195,7 +204,7 @@ export default function PrivacyPage() {
         </thead>
         <tbody>
           <tr><td>IP address counts (anti-spam)</td><td>Up to 24 hours, in memory only</td></tr>
-          <tr><td>Guest id and saved plans</td><td>Deleted after {months} months without use</td></tr>
+          <tr><td>Guest id, saved plans, and the nickname and email if you gave them</td><td>Deleted after {months} months without use</td></tr>
           <tr><td>Suggestions, edits and reports</td><td>Kept as the record of how a listing changed. When the guest id is deleted, they are no longer linked to anyone.</td></tr>
           <tr><td>Name and email in a removal request</td><td>Deleted within {LEGAL.requesterDetailsMonths} months after we close the request</td></tr>
           <tr><td>A business&apos;s answer to a preview link (name, role, contact, what was approved, when)</td><td>As long as the listing or those photos are shown, plus {LEGAL.consentRecordYears} years after, as proof of permission. Unused preview links expire after {LEGAL.previewLinkDays} days.</td></tr>

@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { places } from "@/db/schema";
 import { placeIdFromAdminPath } from "@/lib/places/admin-path";
 import { requireStaff } from "@/lib/auth/session";
-import { can } from "@/lib/permissions";
+import { can, canEditPlace, canViewPlace } from "@/lib/permissions";
 import { listPlacePhotos } from "@/lib/photos/admin";
 import "@/styles/photos.css";
 import "@/styles/photo-batch.css";
@@ -22,12 +22,12 @@ export default async function PlacePhotosPage({ params }: PageProps<"/admin/plac
   const staff = await requireStaff();
   const id = await placeIdFromAdminPath(city, slug);
   if (!id) notFound();
-  const [place] = await db.select({ id: places.id, name: places.name, destinationId: places.destinationId }).from(places).where(eq(places.id, id)).limit(1);
+  const [place] = await db.select({ id: places.id, name: places.name, destinationId: places.destinationId, status: places.status, createdById: places.createdById }).from(places).where(eq(places.id, id)).limit(1);
   // Same 404 for "no such place" and "not yours": we don't confirm which ids exist.
-  if (!place || !(can(staff, "place.edit", { destinationId: place.destinationId }) || can(staff, "photo.approve", { destinationId: place.destinationId }))) notFound();
+  if (!place || !(canViewPlace(staff, place) || can(staff, "photo.approve", { destinationId: place.destinationId }))) notFound();
 
   const photos = await listPlacePhotos(place.id);
-  const canUpload = can(staff, "place.edit", { destinationId: place.destinationId });
+  const canUpload = canEditPlace(staff, place);
   const canModerate = can(staff, "photo.approve", { destinationId: place.destinationId });
 
   const rows: ManagePhoto[] = photos.map((p) => ({
@@ -51,7 +51,7 @@ export default async function PlacePhotosPage({ params }: PageProps<"/admin/plac
         <h1 className="admin-h1">Photos: {place.name}</h1>
         <div className="admin-actions">
           <Link href={`/admin/places/${city}/${slug}`} className="admin-link">Back to place</Link>
-          <Link href="/admin/photos" className="admin-link">All photos to review</Link>
+          {canModerate && <Link href="/admin/photos" className="admin-link">All photos to review</Link>}
         </div>
       </div>
 
