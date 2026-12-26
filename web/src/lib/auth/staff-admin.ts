@@ -2,6 +2,7 @@ import "server-only";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { session, user } from "@/db/schema";
+import { linkGuestsToStaff } from "@/lib/guests/suggesters";
 import { writeAudit } from "@/lib/audit";
 import { can, type StaffActor, type StaffRole } from "@/lib/permissions";
 import { normalizeEmail } from "./access";
@@ -46,6 +47,7 @@ export async function inviteStaff(
       entityId: id,
       after: { email, name: input.name.trim(), role: input.role },
     });
+    await linkGuestsToStaff(tx, email, id);
     return true;
   });
   if (!inserted) return { ok: false, error: "That email is already on the team.", field: "email" };

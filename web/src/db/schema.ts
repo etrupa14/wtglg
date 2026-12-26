@@ -346,6 +346,8 @@ export const guests = pgTable("guests", {
   nickname: text("nickname"),
   /** Left voluntarily after a suggestion so the team can reply. Not verified; goes away with the guest. */
   email: text("email"),
+  /** Set when the person with this email was invited to the team: their approved suggestions become "their places". */
+  staffId: text("staff_id").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
 });

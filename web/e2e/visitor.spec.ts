@@ -102,18 +102,18 @@ test("a suggestion takes a nickname, asks for an email only afterwards, and reme
   await page.locator(".fm-chip").first().click();
   await page.getByLabel("Pin on the map").fill("14.5601, 121.0702");
   await page.getByLabel("What makes it good?").fill("Quiet corner table and a barista who remembers your order.");
-  await expect(page.getByLabel(/Want us to be able to reach you/)).toHaveCount(0);
+  await expect(page.getByLabel(/Want to help out more/)).toHaveCount(0);
   await page.getByLabel(/What should we call you/).fill("Kape Lord");
   await page.getByRole("button", { name: "Send for review" }).click();
   await expect(page.getByRole("heading", { name: "Thanks, we've got it" })).toBeVisible();
 
-  const email = page.getByLabel(/Want us to be able to reach you/);
+  const email = page.getByLabel(/Want to help out more/);
   await email.fill("not-an-email");
   await page.getByRole("button", { name: "Save email" }).click();
   await expect(page.getByText("That doesn't look like an email")).toBeVisible();
   await email.fill("kape@example.com");
   await page.getByRole("button", { name: "Save email" }).click();
-  await expect(page.getByText("Got it. We'll only write")).toBeVisible();
+  await expect(page.getByText("Got it. We'll only write about")).toBeVisible();
 
   await page.goto("/suggest");
   await expect(page.getByLabel(/What should we call you/)).toHaveValue("Kape Lord");

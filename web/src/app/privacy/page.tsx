@@ -93,7 +93,7 @@ export default function PrivacyPage() {
       <ul>
         <li>
           <strong>A nickname</strong>, so the review team knows what to call you, and <strong>an email</strong> if you leave one after
-          sending. We use the email only to ask or reply about what you sent. Both are kept with your guest id, seen only by our
+          sending. We use the email only to ask or reply about what you sent, or to invite you to help add places. Both are kept with your guest id, seen only by our
           review team and never shown on the site. Ask us any time to remove them.
         </li>
       </ul>
@@ -123,7 +123,9 @@ export default function PrivacyPage() {
       <h3>Our team (staff)</h3>
       <ul>
         <li>
-          Staff sign in with an emailed link. We keep their name, email, role, and for each signed-in session the IP address and
+          Our team (staff and invited collaborators) signs in with an emailed link or with Google. If you use Google, it tells us your
+          name, email, profile picture link and an account id; we keep the email and the id to recognise you, and we don&apos;t keep
+          access to your Google account. We keep their name, email, role, and for each signed-in session the IP address and
           browser, for security. Changes staff make are recorded in an audit log.
         </li>
       </ul>
@@ -181,6 +183,7 @@ export default function PrivacyPage() {
       <p>We use a few service providers (&ldquo;personal information processors&rdquo;), each only for running the site:</p>
       <ul>
         <li><strong>Amazon Web Services</strong>: our server, database, photo storage, photo delivery (CloudFront) and sign-in emails to staff (SES).</li>
+        <li><strong>Google</strong>: only when someone on our team chooses to sign in with Google.</li>
         <li><strong>Cloudflare</strong>: our domain name and DNS. Site traffic doesn&apos;t pass through Cloudflare.</li>
         <li><strong>Our email provider</strong>, for the {LEGAL.contactEmail} and {LEGAL.privacyEmail} mailboxes.</li>
       </ul>

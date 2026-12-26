@@ -1,6 +1,9 @@
 "use server";
 
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { googleConfig } from "@/lib/auth/google";
+import { auth } from "@/lib/auth/server";
 import { requestSignInLink, signInIpAllowed } from "@/lib/auth/link";
 import { errorCode } from "@/lib/log";
 import { emailSchema } from "../_lib/schemas";
@@ -19,4 +22,19 @@ export async function requestSignIn(_prev: ActionState, formData: FormData): Pro
     console.error("[auth] sign-in request failed:", errorCode(err));
   }
   return { ok: true, message: "If that address belongs to the team, a sign-in link is on its way." };
+}
+
+/** Off to Google. It comes back to /api/auth/callback/google, which lets in only people who are already on the team. */
+export async function continueWithGoogle(): Promise<void> {
+  const h = await headers();
+  let to = "/admin/sign-in?error=google";
+  if (googleConfig() && signInIpAllowed(h)) {
+    try {
+      const res = await auth.api.signInSocial({ body: { provider: "google", callbackURL: "/admin", errorCallbackURL: "/admin/sign-in", disableRedirect: true }, headers: h });
+      if (res.url) to = res.url;
+    } catch (err) {
+      console.error("[auth] Google sign-in could not start:", errorCode(err));
+    }
+  }
+  redirect(to);
 }
