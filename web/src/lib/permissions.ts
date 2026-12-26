@@ -24,6 +24,8 @@ export type Action =
   | "category.manage"
   | "place.edit"
   | "place.approve"
+  /** Add, rename, alias and merge a city's neighbourhoods (Places → Neighbourhoods, and "add new" in the place editor). */
+  | "neighbourhood.manage"
   | "photo.approve"
   | "submission.review"
   | "import.create";
@@ -39,6 +41,7 @@ const RULES: Record<Action, Rule> = {
   "category.manage": { roles: ADMIN, scoped: false },
   "place.edit": { roles: STAFF, scoped: true },
   "place.approve": { roles: STAFF, scoped: true },
+  "neighbourhood.manage": { roles: STAFF, scoped: true },
   "photo.approve": { roles: STAFF, scoped: true },
   "submission.review": { roles: STAFF, scoped: true },
   "import.create": { roles: STAFF, scoped: true },

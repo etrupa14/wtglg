@@ -109,3 +109,22 @@
 .pm-hero-cta { flex: none; color: var(--blue); font: 600 14px/20px var(--font-sans); }
 @media (max-width: 480px) { .pm-hero-cta { display: none; } .pm-hero-thumb { width: 72px; height: 54px; } }
 .bu-toggle { padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-raised); }
+
+/* ---------- "Where's this from?" and the checklist for photos from the business's own pages ---------- */
+.src-picker { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+.src-picker legend { padding: 0; margin-bottom: var(--space-2); }
+.src-chips { gap: 6px; }
+.src-chip { min-height: 36px; padding: 0 var(--space-3); font-size: 14px; }
+.src-picker-compact .src-chip { min-height: 32px; padding: 0 10px; font-size: 13px; }
+.src-check {
+  display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-strong); border-left: 4px solid var(--warning); border-radius: var(--radius-md); background: var(--surface-raised);
+}
+.src-check-title { margin: 0; font: 700 14px/20px var(--font-sans); color: var(--ink); }
+.src-check-list { margin: 0; padding-left: 1.2em; font: 400 14px/20px var(--font-sans); color: var(--ink); }
+.src-check-list li + li { margin-top: 2px; }
+.src-check-tick { min-height: 48px; }
+.bu-src { height: 40px; font-size: 14px; }
+.src-check-list { list-style: disc; }
+/* Opening a photo's details gives it the full row, so the source chips and checklist have room on a phone. */
+.pm-tile:has(.pm-more[open]) { grid-column: 1 / -1; }

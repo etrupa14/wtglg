@@ -43,3 +43,26 @@ body:has(.admin-root) .sample-note { display: none; }
 .badge-disabled { background: var(--danger-tint); color: var(--danger); }
 .badge-admin { background: var(--ink); color: var(--ink-inverse); }
 .badge-moderator { background: var(--violet-tint); color: var(--violet); }
+
+/* City tabs (Neighbourhoods, SEO) */
+.admin-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0 var(--space-4); }
+
+/* SEO score chip: list, editor and the SEO page */
+.score-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-pill); font: 700 12px/16px var(--font-sans); font-variant-numeric: tabular-nums; border: 1px solid transparent; white-space: nowrap; }
+.score-chip.good { background: var(--blue-tint); color: var(--blue); border-color: var(--blue); }
+.score-chip.ok { background: var(--violet-tint); color: var(--violet); border-color: var(--violet); }
+.score-chip.low { background: var(--surface-alt); color: var(--ink-muted); border-color: var(--border-strong); }
+.score-chip.none { background: transparent; color: var(--ink-muted); border-color: var(--border); }
+.seo-tips { margin: var(--space-1) 0 0; padding-left: var(--space-5); font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+.seo-tip-first { color: var(--ink); font-weight: 600; }
+.seo-tip-badge { display: inline-block; margin-right: 4px; padding: 0 6px; border-radius: var(--radius-pill); background: var(--violet-tint); color: var(--violet); font: 700 11px/18px var(--font-sans); letter-spacing: .04em; text-transform: uppercase; }
+.seo-status { font: 600 13px/16px var(--font-sans); }
+.seo-status.live { color: var(--blue); }
+.seo-status.waiting { color: var(--ink-muted); }
+.seo-summary { display: flex; flex-wrap: wrap; gap: var(--space-6); margin: 0 0 var(--space-4); }
+.seo-summary div { display: flex; flex-direction: column; }
+.seo-summary strong { font: 800 28px/32px var(--font-sans); }
+.seo-summary span { font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+.hood-picker { display: flex; flex-direction: column; gap: var(--space-2); }
+.hood-picker-new { display: flex; gap: var(--space-2); align-items: flex-end; }
+.hood-picker-new .input { flex: 1; }

@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { destinations, photos, placeIdentifiers, placeTags, planItems, places, slugRedirects } from "@/db/schema";
-import { writeAudit } from "../audit";
+import { writeAudit, type AuditEntry } from "../audit";
 import { revalidatePublicData } from "../data";
 import {
   dedupeIdentifiers,
@@ -14,9 +14,13 @@ import {
   type Identifier,
   type IdentifierFields,
 } from "../identity";
+import { resolvePlaceNeighbourhood } from "../neighbourhoods/service";
 import { can, type Action, type StaffActor } from "../permissions";
+import { enqueueSeoRefresh } from "../seo/queue";
+import { citySlugTaken } from "../slugs";
 import { db, type CreateActor, type Executor, type Tx } from "./db";
 import { DuplicateIdentifierError, InvalidPlaceStateError, PlaceNotFoundError, PlacePermissionError, PlaceValidationError } from "./errors";
+import { clearOwnerVerified } from "./owner-verified";
 import { mergeableTags, placeTagSlugs, resolvePlaceTags, setPlaceTags, sortedSlugs } from "./tags";
 
 export type PlaceRow = typeof places.$inferSelect;
@@ -32,6 +36,8 @@ const placeFields = {
   name: text(120).min(1, "Name is required"),
   description: text(2000),
   area: text(120),
+  /** The neighbourhood (same city). null clears it. When absent, `area` text is matched to one by name or alias. */
+  neighbourhoodId: z.uuid().nullable(),
   address: text(300),
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
@@ -49,6 +55,7 @@ const createSchema = z.object({
   ...placeFields,
   description: placeFields.description.default(""),
   area: placeFields.area.default(""),
+  neighbourhoodId: placeFields.neighbourhoodId.optional(),
   address: placeFields.address.default(""),
   isHiddenGem: placeFields.isHiddenGem.default(false),
   isCommunityPick: placeFields.isCommunityPick.default(false),
@@ -77,6 +84,11 @@ export type UpdatePlacePatch = z.input<typeof patchSchema> & {
    * false clears both; undefined leaves them. A change needs place.approve.
    */
   authorVerified?: boolean;
+  /**
+   * false removes "Owner verified" (needs place.approve; audited as place.owner_unverify). Only the business can set it,
+   * by approving its preview link, so true is refused.
+   */
+  ownerVerified?: false;
 };
 
 function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
@@ -90,10 +102,11 @@ function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
 const point = (lat: number, lng: number) => ({ x: lng, y: lat });
 const snapshot = (p: PlaceRow) => ({
   id: p.id, slug: p.slug, name: p.name, status: p.status, destinationId: p.destinationId, categoryId: p.categoryId,
-  description: p.description, area: p.area, address: p.address, lat: p.location.y, lng: p.location.x,
+  description: p.description, area: p.area, neighbourhoodId: p.neighbourhoodId, address: p.address, lat: p.location.y, lng: p.location.x,
   phone: p.phone, website: p.website, hours: p.hours, tip: p.tip, isHiddenGem: p.isHiddenGem, isCommunityPick: p.isCommunityPick,
   mergedIntoId: p.mergedIntoId, publishedAt: p.publishedAt?.toISOString() ?? null,
   verifiedAt: p.verifiedAt?.toISOString() ?? null, verifiedById: p.verifiedById,
+  ownerVerifiedAt: p.ownerVerifiedAt?.toISOString() ?? null,
 });
 
 /** Permission check done inside the service, so no caller can skip it. `destinationId` is that of the place touched. */
@@ -153,24 +166,10 @@ async function assertIdentifiersFree(tx: Tx, identifiers: Identifier[], ownPlace
   );
 }
 
-/** A slug is taken by another place, or by a redirect that points at another place. */
+/** A slug is taken by a topic, another place, a redirect that points at another place, or a neighbourhood (see lib/slugs). */
 async function slugFor(tx: Tx, destinationId: string, destinationSlug: string, name: string, ownPlaceId?: string): Promise<string> {
-  return uniqueSlug(slugify(name, destinationSlug), async (slug) => {
-    const [place] = await tx
-      .select({ id: places.id })
-      .from(places)
-      .where(and(eq(places.destinationId, destinationId), eq(places.slug, slug), ownPlaceId ? ne(places.id, ownPlaceId) : undefined))
-      .limit(1);
-    if (place) return true;
-    const [redirect] = await tx
-      .select({ id: slugRedirects.placeId })
-      .from(slugRedirects)
-      .where(
-        and(eq(slugRedirects.destinationId, destinationId), eq(slugRedirects.oldSlug, slug), ownPlaceId ? ne(slugRedirects.placeId, ownPlaceId) : undefined),
-      )
-      .limit(1);
-    return Boolean(redirect);
-  });
+  const base = slugify(name, destinationSlug);
+  return uniqueSlug(base, (slug) => citySlugTaken(tx, destinationId, slug, { placeId: ownPlaceId }));
 }
 
 // ---------------------------------------------------------------- create
@@ -204,6 +203,7 @@ export async function createPlace(input: CreatePlaceInput, actor: CreateActor): 
     if (!destination) throw new PlaceValidationError(`Destination ${data.destinationId} does not exist`);
 
     await assertIdentifiersFree(tx, identifiers);
+    const hood = await resolvePlaceNeighbourhood(tx, destination.id, { neighbourhoodId: data.neighbourhoodId, area: data.area });
     const tagRows = await resolvePlaceTags(tx, { wanted: tagSlugs, categoryId: data.categoryId, current: [] });
     const slug = await slugFor(tx, destination.id, destination.slug, data.name);
 
@@ -216,7 +216,8 @@ export async function createPlace(input: CreatePlaceInput, actor: CreateActor): 
         name: data.name,
         nameNormalized: normalizeName(data.name),
         description: data.description,
-        area: data.area,
+        area: hood.area ?? data.area,
+        neighbourhoodId: hood.neighbourhoodId ?? null,
         address: data.address,
         addressNormalized: normalizeAddress(data.address),
         location: point(data.lat, data.lng),
@@ -242,6 +243,8 @@ export async function createPlace(input: CreatePlaceInput, actor: CreateActor): 
   });
 
   if (approve) revalidatePublicData(slugs);
+  // Drafts get a score too (staff fix them before publishing); pages only count approved places.
+  await enqueueSeoRefresh({ placeIds: [place.id] });
   return place;
 }
 
@@ -252,9 +255,10 @@ export async function createPlace(input: CreatePlaceInput, actor: CreateActor): 
  * working through a redirect. Changing phone or website keeps the derived identifiers in step.
  */
 export async function updatePlace(id: string, patch: UpdatePlacePatch, staff: StaffActor): Promise<PlaceRow> {
-  const { tagSlugs: rawTags, authorVerified, ...fields } = patch;
+  const { tagSlugs: rawTags, authorVerified, ownerVerified, ...fields } = patch;
   const data = parse(patchSchema, fields);
   if (authorVerified !== undefined && typeof authorVerified !== "boolean") throw new PlaceValidationError("authorVerified must be true or false");
+  if (ownerVerified !== undefined && ownerVerified !== false) throw new PlaceValidationError("Only the business can mark a place as owner verified");
   const tagSlugs = parse(tagSlugsSchema, rawTags);
 
   const { place, slugs, visible } = await db.transaction(async (tx) => {
@@ -265,14 +269,26 @@ export async function updatePlace(id: string, patch: UpdatePlacePatch, staff: St
 
     const set: Partial<typeof places.$inferInsert> = {};
     if (data.categoryId !== undefined) set.categoryId = data.categoryId;
-    for (const key of ["description", "area", "phone", "website", "hours", "tip", "isHiddenGem", "isCommunityPick"] as const) {
+    for (const key of ["description", "phone", "website", "hours", "tip", "isHiddenGem", "isCommunityPick"] as const) {
       if (data[key] !== undefined) Object.assign(set, { [key]: data[key] });
+    }
+    // Neighbourhood: an explicit pick wins; free area text is matched by name or alias (and cleared once matched).
+    if (data.neighbourhoodId !== undefined || data.area !== undefined) {
+      const hood = await resolvePlaceNeighbourhood(tx, before.destinationId, { neighbourhoodId: data.neighbourhoodId, area: data.area });
+      if (hood.neighbourhoodId !== undefined && hood.neighbourhoodId !== before.neighbourhoodId) set.neighbourhoodId = hood.neighbourhoodId;
+      if (hood.area !== undefined && hood.area !== before.area) set.area = hood.area;
     }
     if (data.address !== undefined) Object.assign(set, { address: data.address, addressNormalized: normalizeAddress(data.address) });
     // Author verified: only a real change counts (re-saving "on" keeps the first date), and it needs place.approve.
     if (authorVerified !== undefined && authorVerified !== Boolean(before.verifiedAt)) {
       authorize(staff, "place.approve", before.destinationId);
       Object.assign(set, authorVerified ? { verifiedAt: new Date(), verifiedById: staff.id } : { verifiedAt: null, verifiedById: null });
+    }
+    // Owner verified: staff can only take it away, with place.approve. A real change only (already off = nothing to do).
+    let ownerCleared = false;
+    if (ownerVerified === false && before.ownerVerifiedAt) {
+      authorize(staff, "place.approve", before.destinationId);
+      ownerCleared = await clearOwnerVerified(tx, id, staffAudit(staff), "staff");
     }
     if ((data.lat === undefined) !== (data.lng === undefined)) throw new PlaceValidationError("lat and lng must be changed together");
     if (data.lat !== undefined && data.lng !== undefined) set.location = point(data.lat, data.lng);
@@ -308,7 +324,11 @@ export async function updatePlace(id: string, patch: UpdatePlacePatch, staff: St
     }
     const tagsChanged = tagsAfter !== tagsBefore;
 
-    if (!Object.keys(set).length && !tagsChanged) return { place: before, slugs: [], visible: false };
+    if (!Object.keys(set).length && !tagsChanged) {
+      if (!ownerCleared) return { place: before, slugs: [], visible: false };
+      const [cleared] = await tx.select().from(places).where(eq(places.id, id));
+      return { place: cleared, slugs: [destination.slug], visible: before.status === "approved" };
+    }
     // A tags-only edit still marks the place as updated.
     if (!Object.keys(set).length) set.updatedAt = new Date();
 
@@ -337,6 +357,7 @@ export async function updatePlace(id: string, patch: UpdatePlacePatch, staff: St
   });
 
   if (visible) revalidatePublicData(slugs);
+  if (slugs.length) await enqueueSeoRefresh({ placeIds: [place.id] });
   return place;
 }
 
@@ -357,7 +378,10 @@ export async function approvePlace(id: string, staff: StaffActor): Promise<Place
     await writeAudit(tx, { actor: staffAudit(staff), action: "place.approve", entityType: "place", entityId: id, before: { status: before.status }, after: { status: "approved" } });
     return { place: after, slugs: await destinationSlugs(tx, [after.destinationId]), changed: true };
   });
-  if (changed) revalidatePublicData(slugs);
+  if (changed) {
+    revalidatePublicData(slugs);
+    await enqueueSeoRefresh({ placeIds: [place.id] });
+  }
   return place;
 }
 
@@ -381,12 +405,35 @@ export async function hidePlace(id: string, staff: StaffActor, reason?: string):
     authorize(staff, "place.approve", before.destinationId);
     if (before.status === "hidden") return { place: before, slugs: [], changed: false };
     if (before.status !== "approved") throw new InvalidPlaceStateError(`Only approved places can be hidden; place ${id} is ${before.status}`);
-    const [after] = await tx.update(places).set({ status: "hidden" }).where(eq(places.id, id)).returning();
-    await writeAudit(tx, { actor: staffAudit(staff), action: "place.hide", entityType: "place", entityId: id, before: { status: "approved" }, after: { status: "hidden", reason: reason ?? null } });
-    return { place: after, slugs: await destinationSlugs(tx, [after.destinationId]), changed: true };
+    return hideLocked(tx, before, staffAudit(staff), reason ?? null);
   });
-  if (changed) revalidatePublicData(slugs);
+  if (changed) await afterPlaceHidden(place.id, slugs);
   return place;
+}
+
+async function hideLocked(tx: Tx, before: PlaceRow, actor: AuditEntry["actor"], reason: string | null) {
+  const [after] = await tx.update(places).set({ status: "hidden" }).where(eq(places.id, before.id)).returning();
+  await writeAudit(tx, { actor, action: "place.hide", entityType: "place", entityId: before.id, before: { status: "approved" }, after: { status: "hidden", reason } });
+  return { place: after, slugs: await destinationSlugs(tx, [after.destinationId]), changed: true };
+}
+
+/**
+ * The business asked us to take its live page down (the "Take it down" answer on an "Already published" link,
+ * lib/invites). Hidden at once, inside the caller's transaction and without a staff permission check: the business's
+ * answer is the authority, and the audit records the system as the actor. Only an approved place changes; any other
+ * status (already hidden, pending...) is left as it is. After the commit the caller must run `afterPlaceHidden` with
+ * the returned slugs when `changed` is true, so caches, the sitemap and the SEO job catch up.
+ */
+export async function hidePlaceForBusiness(tx: Tx, id: string, reason: string): Promise<{ place: PlaceRow; slugs: string[]; changed: boolean }> {
+  const before = await lockPlace(tx, id);
+  if (before.status !== "approved") return { place: before, slugs: [], changed: false };
+  return hideLocked(tx, before, { type: "system" }, reason);
+}
+
+/** After a place was hidden: public caches and pages refresh, and the SEO job drops it from pages, the sitemap and pings IndexNow. */
+export async function afterPlaceHidden(placeId: string, slugs: string[]): Promise<void> {
+  revalidatePublicData(slugs);
+  await enqueueSeoRefresh({ placeIds: [placeId] });
 }
 
 /** Puts a hidden place back on the public site. Idempotent for approved places. */
@@ -400,7 +447,10 @@ export async function unhidePlace(id: string, staff: StaffActor): Promise<PlaceR
     await writeAudit(tx, { actor: staffAudit(staff), action: "place.unhide", entityType: "place", entityId: id, before: { status: "hidden" }, after: { status: "approved" } });
     return { place: after, slugs: await destinationSlugs(tx, [after.destinationId]), changed: true };
   });
-  if (changed) revalidatePublicData(slugs);
+  if (changed) {
+    revalidatePublicData(slugs);
+    await enqueueSeoRefresh({ placeIds: [place.id] });
+  }
   return place;
 }
 
@@ -493,5 +543,6 @@ export async function mergePlaces(sourceId: string, targetId: string, staff: Sta
   });
 
   revalidatePublicData(slugs);
+  await enqueueSeoRefresh({ placeIds: [sourceId, targetId] });
   return target;
 }

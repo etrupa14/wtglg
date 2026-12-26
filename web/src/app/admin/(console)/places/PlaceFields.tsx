@@ -3,11 +3,13 @@
 import { useState, type ReactNode } from "react";
 import { AlertCircle, Check, ChevronDown, Plus } from "lucide-react";
 import { groupAppliesTo } from "@/lib/places/tag-rules";
+import { TagIcon } from "@/components/TagIcon";
+import { tagIconFor } from "@/lib/tag-icons";
 
 /** Building blocks of the place editor (PlaceEditor). Controlled: the editor owns every value. */
 
 /** A tag group as the editor gets it: active tags only. Empty `categoryIds` = every category. */
-export type TagGroupOption = { slug: string; label: string; single: boolean; categoryIds: string[]; tags: { slug: string; label: string }[] };
+export type TagGroupOption = { slug: string; label: string; single: boolean; categoryIds: string[]; tags: { slug: string; label: string; icon?: string | null }[] };
 
 /** The groups shown for a category: the every-category ones first, then the category's own. */
 export function visibleTagGroups(groups: TagGroupOption[], categoryId: string): TagGroupOption[] {
@@ -322,10 +324,13 @@ export function TagPicker({
               <div className="pf-chips">
                 {shown.map((t) => {
                   const on = selected.has(t.slug);
+                  const hasIcon = tagIconFor(t.icon) !== null;
                   return (
                     <button key={t.slug} type="button" className="pf-chip pf-tag" aria-pressed={on} aria-invalid={invalidAt(g.slug, t.slug)} onClick={() => toggle(t.slug)}>
-                      {on ? <Check aria-hidden /> : <Plus aria-hidden />}
+                      {/* The tag's icon leads; without one, the +/✓ does. A picked chip with an icon ends in a ✓. */}
+                      {hasIcon ? <TagIcon icon={t.icon} /> : on ? <Check aria-hidden /> : <Plus aria-hidden />}
                       {t.label}
+                      {hasIcon && on && <Check aria-hidden className="pf-tag-check" />}
                     </button>
                   );
                 })}
@@ -339,7 +344,7 @@ export function TagPicker({
           </div>
         );
       })}
-      {!categoryId && visible.length > 0 && <p className="help">Pick a category above to see its own tags, like coffee details for a café.</p>}
+      {!categoryId && visible.length > 0 && <p className="help">Pick a category above to see its own tags, like coffee details for food or lights at night for a court.</p>}
       {error && (
         <p className="error" id="e-tags">
           <AlertCircle aria-hidden /> {error}

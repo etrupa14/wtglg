@@ -4,12 +4,13 @@ import { useId, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, AlertTriangle, Check, Copy, Eye, Camera, Handshake, Link2, Mail, MessageCircle, Send, X } from "lucide-react";
-import { contactLinks, type InviteMessages } from "@/lib/invites/messages";
+import { INVITE_KIND_LABEL, contactLinks, type InviteKind, type InviteMessages } from "@/lib/invites/messages";
 import { CHANGE_LABEL, RESPONDER_ROLE_LABEL, type ChangeField, type ResponderRole } from "@/lib/invites/schemas";
 import { createInviteAction, markHandledAction, revokeInviteAction } from "./actions";
 
 export type PanelInvite = {
   id: string;
+  kind: InviteKind;
   status: "sent" | "opened" | "approved" | "changes_requested" | "declined" | "revoked" | "expired";
   autoPublish: boolean;
   tokenHint: string;
@@ -69,7 +70,7 @@ function useCopy() {
 export function InviteManager({ placeId, placeName, placeStatus, invites, photos, social }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [created, setCreated] = useState<{ link: string; tokenHint: string; messages: InviteMessages } | null>(null);
+  const [created, setCreated] = useState<{ kind: InviteKind; link: string; tokenHint: string; messages: InviteMessages } | null>(null);
   const [composing, setComposing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -99,7 +100,11 @@ export function InviteManager({ placeId, placeName, placeStatus, invites, photos
       <div className="bp-head">
         <div>
           <h2 className="bp-title" id="bp-h"><Handshake aria-hidden /> Ask the business</h2>
-          <p className="bp-sub">Send {placeName} a private preview of their listing. They approve it, suggest changes, pick which photos we may use, or tell us not to list them. Their answer is kept as proof.</p>
+          <p className="bp-sub">
+            {placeStatus === "approved"
+              ? `${placeName} is live. Send them a link to their page: they approve it, suggest changes, pick which photos we may use, or take it down. Their answer is kept as proof.`
+              : `Send ${placeName} a private preview of their listing. They approve it, suggest changes, pick which photos we may use, or tell us not to list them. Their answer is kept as proof.`}
+          </p>
         </div>
         {latest && <span className={`badge ${STATUS_CHIP[latest.status].cls}`}>{STATUS_CHIP[latest.status].label}</span>}
       </div>
@@ -107,12 +112,21 @@ export function InviteManager({ placeId, placeName, placeStatus, invites, photos
       {declined && (
         <div className="bp-warn" role="alert">
           <AlertTriangle aria-hidden />
+          {declined.kind === "published" ? (
+            <div>
+              <strong>The business took its page down. Don&apos;t put it back up.</strong>
+              {declined.responder ? `${declined.responder.name} (${RESPONDER_ROLE_LABEL[declined.responder.role ?? "other"]})` : "They"} asked on {declined.respondedAt} and the place was hidden right away.
+              {declined.note && <> Their note: &ldquo;{declined.note}&rdquo;</>}
+              {placeStatus === "approved" && <> The place is public again: hide it now.</>} If they change their mind, they&apos;ll write to us.
+            </div>
+          ) : (
           <div>
             <strong>The business asked not to be listed. Don&apos;t publish this place.</strong>
             {declined.responder ? `${declined.responder.name} (${RESPONDER_ROLE_LABEL[declined.responder.role ?? "other"]})` : "They"} declined on {declined.respondedAt}.
             {declined.note && <> Their note: &ldquo;{declined.note}&rdquo;</>}
             {placeStatus === "approved" && <> The place is still public: hide it now.</>} If they change their mind, send them a new preview first.
           </div>
+          )}
         </div>
       )}
 
@@ -152,16 +166,17 @@ export function InviteManager({ placeId, placeName, placeStatus, invites, photos
       {showComposer && (
         <Composer
           placeId={placeId}
+          placeStatus={placeStatus}
           photos={photos}
           pending={pending}
           replacing={!!active}
           hasAnswer={!!lastAnswer}
           onCancel={composing ? () => setComposing(false) : undefined}
-          onCreate={(photoIds, autoPublish) =>
+          onCreate={(kind, photoIds, autoPublish) =>
             run(
               async () => {
-                const res = await createInviteAction({ placeId, photoIds, autoPublish });
-                if (res.ok) setCreated({ link: res.link, tokenHint: res.tokenHint, messages: res.messages });
+                const res = await createInviteAction({ placeId, kind, photoIds, autoPublish });
+                if (res.ok) setCreated({ kind: res.kind, link: res.link, tokenHint: res.tokenHint, messages: res.messages });
                 return res;
               },
               () => setComposing(false),
@@ -179,7 +194,7 @@ export function InviteManager({ placeId, placeName, placeStatus, invites, photos
           <summary>Earlier links ({invites.length - 1})</summary>
           <ul>
             {invites.slice(1).map((i) => (
-              <li key={i.id}>…{i.tokenHint}: {STATUS_CHIP[i.status].label}, created {i.createdAt}{i.responder ? `, answered by ${i.responder.name}` : ""}</li>
+              <li key={i.id}>…{i.tokenHint} ({INVITE_KIND_LABEL[i.kind]}): {STATUS_CHIP[i.status].label}, created {i.createdAt}{i.responder ? `, answered by ${i.responder.name}` : ""}</li>
             ))}
           </ul>
         </details>
@@ -188,8 +203,14 @@ export function InviteManager({ placeId, placeName, placeStatus, invites, photos
   );
 }
 
+const KIND_HELP: Record<InviteKind, { body: string; unavailable: string }> = {
+  ask_first: { body: "Not public yet. They see a private preview and decide before anything goes live.", unavailable: "Only for places that aren't live yet." },
+  published: { body: "It's live already. The message says so; they can fix it, pick photos or take it down right away.", unavailable: "Only for live places (published and not hidden)." },
+};
+
 function Composer({
   placeId,
+  placeStatus,
   photos,
   pending,
   replacing,
@@ -198,14 +219,18 @@ function Composer({
   onCreate,
 }: {
   placeId: string;
+  placeStatus: string;
   photos: Props["photos"];
   pending: boolean;
   replacing: boolean;
   hasAnswer: boolean;
   onCancel?: () => void;
-  onCreate: (photoIds: string[], autoPublish: boolean) => void;
+  onCreate: (kind: InviteKind, photoIds: string[], autoPublish: boolean) => void;
 }) {
   const id = useId();
+  // The scenario follows the place: live places get "Already published", the rest "Ask first" (the server checks too).
+  const allowed: InviteKind = placeStatus === "approved" ? "published" : "ask_first";
+  const [kind, setKind] = useState<InviteKind>(allowed);
   const [picked, setPicked] = useState<Set<string>>(() => new Set(photos.map((p) => p.id)));
   const [autoPublish, setAutoPublish] = useState(true);
   const toggle = (photoId: string) =>
@@ -218,11 +243,25 @@ function Composer({
 
   return (
     <div className="bp-compose admin-stack">
+      <fieldset className="admin-stack" style={{ border: 0, margin: 0, padding: 0 }}>
+        <legend className="bi-h3">What kind of message?</legend>
+        {(["ask_first", "published"] as const).map((k) => (
+          <label key={k} className="bp-toggle" style={k === allowed ? undefined : { opacity: 0.55, cursor: "not-allowed" }}>
+            <input type="radio" name={`${id}-kind`} value={k} checked={kind === k} disabled={k !== allowed} onChange={() => setKind(k)} />
+            <span>
+              <strong>{INVITE_KIND_LABEL[k]}</strong>
+              <span className="help">{k === allowed ? KIND_HELP[k].body : `${KIND_HELP[k].body} ${KIND_HELP[k].unavailable}`}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
       <div>
         <h3 className="bi-h3" id={`${id}-photos`}>Photos to ask about</h3>
         <p className="bp-sub">
           {photos.length
-            ? `Tick the photos you'd like to use. They stay private until the business says OK. ${picked.size} of ${photos.length} selected.`
+            ? kind === "published"
+              ? `Tick the photos you'd like to use. The business picks which are OK; public ones they untick come down. ${picked.size} of ${photos.length} selected.`
+              : `Tick the photos you'd like to use. They stay private until the business says OK. ${picked.size} of ${photos.length} selected.`
             : "No photos yet. You can still ask: the business can upload their own from the preview."}
         </p>
       </div>
@@ -243,6 +282,7 @@ function Composer({
       {photos.length === 0 && (
         <Link className="admin-link" href={`/admin/places/${placeId}/photos`}>Add photos first (optional)</Link>
       )}
+      {kind === "ask_first" && (
       <label className="bp-toggle">
         <input type="checkbox" checked={autoPublish} onChange={(e) => setAutoPublish(e.target.checked)} />
         <span>
@@ -250,9 +290,10 @@ function Composer({
           <span className="help">Off: their approval is recorded and the place waits in Review for you to publish.</span>
         </span>
       </label>
+      )}
       <div className="bp-actions">
-        <button type="button" className="btn btn-ink btn-sm" disabled={pending} onClick={() => onCreate([...picked], autoPublish)}>
-          <Link2 aria-hidden /> {pending ? "Creating…" : replacing ? "Create a new link (withdraws the old one)" : hasAnswer ? "Ask again with a new link" : "Create preview link"}
+        <button type="button" className="btn btn-ink btn-sm" disabled={pending} onClick={() => onCreate(kind, [...picked], kind === "ask_first" && autoPublish)}>
+          <Link2 aria-hidden /> {pending ? "Creating…" : replacing ? "Create a new link (withdraws the old one)" : hasAnswer ? "Ask again with a new link" : kind === "published" ? "Create link" : "Create preview link"}
         </button>
         {onCancel && <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>Cancel</button>}
       </div>
@@ -260,16 +301,16 @@ function Composer({
   );
 }
 
-function CreatedLink({ created, placeName, social, onClose }: { created: { link: string; messages: InviteMessages }; placeName: string; social: Props["social"]; onClose: () => void }) {
+function CreatedLink({ created, placeName, social, onClose }: { created: { kind: InviteKind; link: string; messages: InviteMessages }; placeName: string; social: Props["social"]; onClose: () => void }) {
   const { copied, copy } = useCopy();
-  const links = contactLinks({ facebook: social.facebook, instagram: social.instagram, subject: created.messages.subject, body: created.messages.en });
+  const links = contactLinks({ facebook: social.facebook, instagram: social.instagram, subject: created.messages.subject, body: created.messages.body });
   const copyBtn = (k: string, text: string, label: string) => (
     <button type="button" className="btn btn-secondary btn-sm" onClick={() => copy(k, text)} aria-live="polite">
       {copied === k ? <><Check aria-hidden /> Copied</> : <><Copy aria-hidden /> {label}</>}
     </button>
   );
   return (
-    <div className="admin-stack" role="region" aria-label="New preview link">
+    <div className="admin-stack" role="region" aria-label={created.kind === "published" ? "New link" : "New preview link"}>
       <div className="bp-link">
         <code title={created.link}>{created.link}</code>
         {copyBtn("link", created.link, "Copy link")}
@@ -278,12 +319,8 @@ function CreatedLink({ created, placeName, social, onClose }: { created: { link:
 
       <div className="bp-msgs">
         <div className="bp-msg">
-          <div className="bp-msg-head">English {copyBtn("en", created.messages.en, "Copy")}</div>
-          <pre>{created.messages.en}</pre>
-        </div>
-        <div className="bp-msg">
-          <div className="bp-msg-head">Filipino {copyBtn("fil", created.messages.fil, "Copy")}</div>
-          <pre>{created.messages.fil}</pre>
+          <div className="bp-msg-head">Message · {INVITE_KIND_LABEL[created.kind]} {copyBtn("message", created.messages.body, "Copy message")}</div>
+          <pre>{created.messages.body}</pre>
         </div>
       </div>
 
@@ -307,7 +344,7 @@ function Timeline({ invite }: { invite: PanelInvite }) {
   const outcome: Record<string, { title: string; tone: "done" | "info" | "bad" }> = {
     approved: { title: "Approved", tone: "done" },
     changes_requested: { title: "Suggested changes", tone: "info" },
-    declined: { title: "Declined: don't list us", tone: "bad" },
+    declined: invite.kind === "published" ? { title: "Taken down by the business", tone: "bad" } : { title: "Declined: don't list us", tone: "bad" },
     revoked: { title: "Link withdrawn", tone: "bad" },
     expired: { title: "Expired without an answer", tone: "bad" },
   };
@@ -319,9 +356,10 @@ function Timeline({ invite }: { invite: PanelInvite }) {
       <li className="bp-step" data-tone="done">
         <span className="bp-dot" aria-hidden><Check /></span>
         <div className="bp-step-body">
-          <span className="bp-step-title">Preview link created</span>
+          <span className="bp-step-title">{invite.kind === "published" ? "Link created · Already published" : "Preview link created · Ask first"}</span>
           <span className="bp-step-meta">
-            {invite.createdAt}{invite.createdByName ? ` by ${invite.createdByName}` : ""} · {approvedPhotos.length} photo{approvedPhotos.length === 1 ? "" : "s"} · {invite.autoPublish ? "publishes on approval" : "staff publish after approval"}
+            {invite.createdAt}{invite.createdByName ? ` by ${invite.createdByName}` : ""} · {approvedPhotos.length} photo{approvedPhotos.length === 1 ? "" : "s"}
+            {invite.kind === "ask_first" && ` · ${invite.autoPublish ? "publishes on approval" : "staff publish after approval"}`}
           </span>
         </div>
       </li>
@@ -336,7 +374,7 @@ function Timeline({ invite }: { invite: PanelInvite }) {
         <span className="bp-dot" aria-hidden>{end ? end.tone === "bad" ? <X /> : <Check /> : null}</span>
         <div className="bp-step-body">
           <span className="bp-step-title">{end?.title ?? "Waiting for their answer"}</span>
-          <span className="bp-step-meta">{invite.respondedAt ?? invite.revokedAt ?? (end ? "" : "Approve, suggest changes or decline")}</span>
+          <span className="bp-step-meta">{invite.respondedAt ?? invite.revokedAt ?? (end ? "" : invite.kind === "published" ? "Approve, suggest changes or take it down" : "Approve, suggest changes or decline")}</span>
           {invite.responder && (
             <dl className="bp-dl">
               <dt>Who</dt><dd>{invite.responder.name} · {RESPONDER_ROLE_LABEL[invite.responder.role ?? "other"]}</dd>

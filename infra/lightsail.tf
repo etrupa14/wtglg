@@ -27,7 +27,7 @@ resource "aws_lightsail_instance" "web" {
 }
 
 resource "aws_lightsail_static_ip" "web" {
-  name = "${local.name}-web"
+  name = "${local.name}-web-ip"
 }
 
 # A static IP is free while attached to an instance; unattached it is billed. Terraform keeps them together.

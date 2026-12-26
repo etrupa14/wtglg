@@ -7,12 +7,12 @@ const themes = tokens.color.themes.map((t) => t.id);
 
 const resolve = (value, theme) => {
   const v = typeof value === "string" ? value : (value[theme] ?? value[themes[0]]);
-  return v.startsWith("{") ? `var(--${v.slice(1, -1)})` : v;
+  return v.replace(/\{([\w-]+)\}/g, "var(--$1)");
 };
 const themed = [...tokens.color.tokens, ...(tokens.shadow?.tokens ?? [])];
 const block = (theme) => themed.map((t) => `  --${t.name}: ${resolve(t.value, theme)};`).join("\n");
 
-const scales = ["spacing", "radius"].flatMap((f) => tokens[f].tokens.map((t) => `  --${t.name}: ${t.value};`));
+const scales = ["spacing", "radius", "sticker"].flatMap((f) => tokens[f].tokens.map((t) => `  --${t.name}: ${t.value};`));
 
 const typeClasses = tokens.type.groups.flatMap((g) =>
   g.styles.map((s) => {

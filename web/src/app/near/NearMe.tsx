@@ -3,16 +3,25 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { PlaceCard } from "@/components/PlaceCard";
+import { PoseGr, PoseWtg } from "@/components/brand/Poses";
 import { placeCategoryName } from "@/lib/categories";
-import { distanceKm, formatDistance } from "@/lib/maps";
+import { distanceKm, travelEstimate } from "@/lib/maps";
+import { getIntent, getTopic, matchesTopic } from "@/lib/topics";
 import type { Place } from "@/lib/types";
+import { topicSubject } from "@/lib/where";
 
 type State = { kind: "asking" } | { kind: "denied" } | { kind: "ready"; nearby: { place: Place; km: number }[] };
 
 const RADIUS_KM = 60;
 
-export function NearMe({ places, destinationNames }: { places: Place[]; destinationNames: Record<string, string> }) {
+/**
+ * Places sorted by distance from the visitor, optionally for one intent (Coffee, Gig, ...). The location is
+ * read in the browser and never sent to us: the approved places come down with the page and the browser orders them.
+ * Chains never show.
+ */
+export function NearMe({ places, destinationNames, intent }: { places: Place[]; destinationNames: Record<string, string>; intent: string | null }) {
   const [state, setState] = useState<State>({ kind: "asking" });
+  const topic = getTopic(getIntent(intent)?.topic ?? "where-to-go")!;
 
   useEffect(() => {
     if (!("geolocation" in navigator)) {
@@ -24,6 +33,7 @@ export function NearMe({ places, destinationNames }: { places: Place[]; destinat
       ({ coords }) => {
         const here = { lat: coords.latitude, lng: coords.longitude };
         const nearby = places
+          .filter((place) => matchesTopic(topic, topicSubject(place)))
           .map((place) => ({ place, km: distanceKm(here, place.location) }))
           .filter((p) => p.km <= RADIUS_KM)
           .sort((a, b) => a.km - b.km)
@@ -33,9 +43,15 @@ export function NearMe({ places, destinationNames }: { places: Place[]; destinat
       () => setState({ kind: "denied" }),
       { maximumAge: 300_000, timeout: 10_000 },
     );
-  }, [places]);
+  }, [places, topic]);
 
-  if (state.kind === "asking") return <p className="results-sub" role="status">Finding places around you…</p>;
+  if (state.kind === "asking")
+    return (
+      <div className="brand-moment is-loading">
+        <PoseGr height={96} className="brand-pose-bob" />
+        <p className="results-sub" role="status">Finding places around you…</p>
+      </div>
+    );
   if (state.kind === "denied")
     return (
       <p className="results-sub">
@@ -44,21 +60,24 @@ export function NearMe({ places, destinationNames }: { places: Place[]; destinat
     );
   if (!state.nearby.length)
     return (
-      <p className="results-sub">
-        Nothing within {RADIUS_KM} km yet. We’re adding places across the Philippines. <Link href="/" className="change">Pick a destination</Link>
-      </p>
+      <div className="brand-moment">
+        <PoseWtg height={96} />
+        <p className="results-sub">
+          Nothing within {RADIUS_KM} km yet. Where ya headed? <Link href="/" className="change">Pick a destination</Link>
+        </p>
+      </div>
     );
 
   return (
     <>
-      <p className="results-sub" style={{ margin: "calc(var(--space-2) * -1) 0 var(--space-2)" }}>{state.nearby.length} places within {RADIUS_KM} km</p>
+      <p className="results-sub" style={{ margin: "0 0 var(--space-2)" }}>{state.nearby.length} {state.nearby.length === 1 ? "spot" : "spots"} within {RADIUS_KM} km, nearest first (as the crow flies)</p>
       <ul className="feed">
         {state.nearby.map(({ place, km }) => (
           <PlaceCard
             key={place.id}
             place={place}
             destinationName={destinationNames[place.destinationSlug] ?? place.destinationSlug}
-            detail={`${placeCategoryName(place)} · ${formatDistance(km)} away`}
+            detail={`${placeCategoryName(place)} · ${travelEstimate(km).distance} · ${travelEstimate(km).time}`}
           />
         ))}
       </ul>

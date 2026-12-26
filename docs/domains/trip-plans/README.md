@@ -2,6 +2,8 @@
 
 > Visitors collect places into a plan for a destination ("Siargao trip"), reorder the stops (drag or up/down), add a note per stop, and open the whole route in Google Maps — without logging in. Plans are offline-first: they are edited in the browser (localStorage `wtglg.v2`) and synced to the server in the background, owned by the visitor's anonymous guest cookie. Each server plan has a short share link `/p/<token>`; the person opening it can save a copy to their own plans.
 
+> **2026-12-26:** "+" / "Save" now adds to one list across cities, **My places** (a plan with `destinationSlug ""`, `destination_id` null on the server). The one-plan-per-city lock is gone. Plans made before keep their city and keep working, including share links. A place already in any plan shows as saved there.
+
 ## Status
 
 | Ticket | Description | Status |
@@ -40,4 +42,4 @@
 - [guest-sessions](../guest-sessions/README.md) — plans on the server belong to the anonymous guest (`wtg_guest` cookie)
 - [discovery](../discovery/README.md) — place cards and place pages host the add buttons
 - [places](../places/README.md) — plan items point at places; only approved places are kept and shown
-- [cities](../cities/README.md) — one default plan per destination
+- [cities](../cities/README.md) — older plans belong to one destination; My places spans cities

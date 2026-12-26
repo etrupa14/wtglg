@@ -6,6 +6,7 @@
  * sign in. Visitors are anonymous `guests`.
  */
 import { sql } from "drizzle-orm";
+import { PHOTO_SOURCES } from "../lib/photos/source";
 import {
   boolean,
   geometry,
@@ -159,6 +160,29 @@ export const categories = pgTable("categories", {
   ...timestamps,
 });
 
+// ---------------------------------------------------------------- neighbourhoods
+
+/**
+ * What locals call part of a city: a collective term, not an address. Can be one barangay or a known area that
+ * spans several (Buting, Kapitolyo, Poblacion, BGC). `aliases` are other names people use ("Kap"); the public suggest
+ * form and imports match on the name or an alias. The slug shares the `/<city>/<x>` namespace with place slugs and
+ * topic slugs (see src/lib/slugs.ts), so it is unique among all three within a city.
+ */
+export const neighbourhoods = pgTable(
+  "neighbourhoods",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    destinationId: uuid("destination_id")
+      .notNull()
+      .references(() => destinations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    aliases: text("aliases").array().notNull().default(sql`'{}'::text[]`),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("neighbourhoods_destination_slug_key").on(t.destinationId, t.slug)],
+);
+
 // ---------------------------------------------------------------- places + identity
 
 export const places = pgTable(
@@ -176,7 +200,13 @@ export const places = pgTable(
     /** Lowercased, accents and filler words removed; what fuzzy matching compares. */
     nameNormalized: text("name_normalized").notNull(),
     description: text("description").notNull().default(""),
+    /**
+     * Legacy free-text area, kept as a fallback only: community suggestions and imports whose area text matched no
+     * neighbourhood land here until staff pick one. Shown only when `neighbourhood_id` is null.
+     */
     area: text("area").notNull().default(""),
+    /** The neighbourhood locals would name ("Buting"); null = not set yet. Never part of the URL. */
+    neighbourhoodId: uuid("neighbourhood_id").references((): AnyPgColumn => neighbourhoods.id, { onDelete: "set null" }),
     address: text("address").notNull().default(""),
     addressNormalized: text("address_normalized").notNull().default(""),
     location: point("location").notNull(),
@@ -190,6 +220,14 @@ export const places = pgTable(
     verifiedAt: timestamp("verified_at", { withTimezone: true }),
     /** Who verified it; null after they leave, or for a verification loaded from a backup with no matching staff. */
     verifiedById: text("verified_by").references(() => user.id, { onDelete: "set null" }),
+    /**
+     * "Owner verified": the business approved this page through its private preview link ("Ask the business").
+     * Cleared when the business later declines, an unlisting request from the owner is accepted, or staff with
+     * place.approve remove it. Null = not owner verified.
+     */
+    ownerVerifiedAt: timestamp("owner_verified_at", { withTimezone: true }),
+    /** The invite whose approval verified it (the proof: who answered, when). Null once that invite is gone. */
+    ownerVerifiedInviteId: uuid("owner_verified_invite_id").references((): AnyPgColumn => businessInvites.id, { onDelete: "set null" }),
     status: placeStatus("status").notNull().default("pending"),
     mergedIntoId: uuid("merged_into_id").references((): AnyPgColumn => places.id),
     createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
@@ -199,6 +237,7 @@ export const places = pgTable(
   (t) => [
     uniqueIndex("places_destination_slug_key").on(t.destinationId, t.slug),
     index("places_destination_status_idx").on(t.destinationId, t.status),
+    index("places_neighbourhood_idx").on(t.neighbourhoodId),
     index("places_location_gist").using("gist", t.location),
     index("places_name_trgm").using("gin", sql`${t.nameNormalized} gin_trgm_ops`),
   ],
@@ -274,6 +313,11 @@ export const tags = pgTable(
      */
     alsoInGroupIds: uuid("also_in_group_ids").array().notNull().default(sql`'{}'::uuid[]`),
     sortOrder: integer("sort_order").notNull().default(0),
+    /**
+     * Key of a lucide icon in the tag icon registry (src/lib/tag-icons.ts), shown before the label. Null = never set
+     * (the seed fills the default); "" = an admin chose "No icon" (the seed leaves it alone).
+     */
+    icon: text("icon"),
     /** Retired tags are hidden from the editor and visitors; places keep them (history, reactivation). */
     active: boolean("active").notNull().default(true),
     ...timestamps,
@@ -304,6 +348,13 @@ export const guests = pgTable("guests", {
 
 export type PhotoVariant = { width: number; height: number; key: string };
 
+/**
+ * Where a photo came from (set by staff at upload, editable later). Social and website photos are the business's own
+ * shots that staff downloaded by hand; own_photo = "We took it"; owner_sent = "Owner sent it". Null for community
+ * uploads and for older photos whose origin isn't clear. Drives the SEO photo rule (src/lib/seo/photo-rights.ts).
+ */
+export const photoSource = pgEnum("photo_source", PHOTO_SOURCES);
+
 export const photos = pgTable(
   "photos",
   {
@@ -324,6 +375,7 @@ export const photos = pgTable(
     caption: text("caption").notNull().default(""),
     credit: text("credit").notNull().default(""),
     sourceUrl: text("source_url"),
+    source: photoSource("source"),
     submittedByGuestId: uuid("submitted_by_guest_id").references(() => guests.id, { onDelete: "set null" }),
     submittedByStaffId: text("submitted_by_staff_id").references(() => user.id, { onDelete: "set null" }),
     /** "I took this photo, or I have the owner's permission" — required for every upload. */
@@ -428,6 +480,8 @@ export const auditLog = pgTable(
 
 // ---------------------------------------------------------------- business consent ("Ask the business")
 
+/** "ask_first": the place isn't public yet, the business previews it privately. "published": it is already live. */
+export const businessInviteKind = pgEnum("business_invite_kind", ["ask_first", "published"]);
 export const businessInviteStatus = pgEnum("business_invite_status", ["sent", "opened", "approved", "changes_requested", "declined", "revoked", "expired"]);
 export const businessResponderRole = pgEnum("business_responder_role", ["owner", "manager", "staff_of_business", "other"]);
 export const businessInvitePhotoDecision = pgEnum("business_invite_photo_decision", ["pending", "approved", "declined"]);
@@ -453,6 +507,7 @@ export const businessInvites = pgTable(
     /** Last 4 characters of the token, so staff can tell links apart. */
     tokenHint: text("token_hint").notNull(),
     status: businessInviteStatus("status").notNull().default("sent"),
+    kind: businessInviteKind("kind").notNull().default("ask_first"),
     autoPublish: boolean("auto_publish").notNull().default(true),
     createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -502,3 +557,65 @@ export const photoPermissions = pgTable("photo_permissions", {
   inviteId: uuid("invite_id").references(() => businessInvites.id, { onDelete: "set null" }),
   grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ---------------------------------------------------------------- SEO (computed by the seo.refresh job, see src/lib/seo)
+
+export type SeoScoreItem = { key: string; label: string; points: number; max: number; tip?: string };
+
+/** A place's SEO score (0-100) with its breakdown and what's missing. Recomputed by the job; `inputHash` makes re-runs no-ops. */
+export const seoPlaceScores = pgTable("seo_place_scores", {
+  placeId: uuid("place_id")
+    .primaryKey()
+    .references(() => places.id, { onDelete: "cascade" }),
+  score: integer("score").notNull(),
+  breakdown: jsonb("breakdown").$type<SeoScoreItem[]>().notNull().default([]),
+  missing: jsonb("missing").$type<string[]>().notNull().default([]),
+  inputHash: text("input_hash").notNull(),
+  computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+  /** Outbox flag: the place's URL changed and search engines/caches haven't been told yet (cleared after revalidation + IndexNow). */
+  notifyPending: boolean("notify_pending").notNull().default(false),
+});
+
+export const seoPageKind = pgEnum("seo_page_kind", ["topic", "neighbourhood", "neighbourhood_topic"]);
+
+/**
+ * Landing pages (`/<city>/<topic>`, `/<city>/<neighbourhood>`, `/<city>/<neighbourhood>/<topic>`) that have at least one
+ * qualifying place, with their count and whether they are indexable (>= 3 places). Drives the sitemap and the admin SEO page.
+ */
+export const seoPages = pgTable(
+  "seo_pages",
+  {
+    path: text("path").primaryKey(),
+    kind: seoPageKind("kind").notNull(),
+    destinationId: uuid("destination_id")
+      .notNull()
+      .references(() => destinations.id, { onDelete: "cascade" }),
+    neighbourhoodId: uuid("neighbourhood_id").references(() => neighbourhoods.id, { onDelete: "cascade" }),
+    topic: text("topic"),
+    placeCount: integer("place_count").notNull().default(0),
+    indexable: boolean("indexable").notNull().default(false),
+    /** The newest change among its places (sitemap lastmod). */
+    lastmod: timestamp("lastmod", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Outbox flag: the page changed and caches/search engines haven't been told yet. A page that lost all its places is
+     * kept with place_count 0 until then, so its URL is announced too, then deleted.
+     */
+    notifyPending: boolean("notify_pending").notNull().default(false),
+  },
+  (t) => [index("seo_pages_destination_idx").on(t.destinationId)],
+);
+
+/** Which places a landing page lists. */
+export const seoPagePlaces = pgTable(
+  "seo_page_places",
+  {
+    path: text("path")
+      .notNull()
+      .references(() => seoPages.path, { onDelete: "cascade", onUpdate: "cascade" }),
+    placeId: uuid("place_id")
+      .notNull()
+      .references(() => places.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.path, t.placeId] }), index("seo_page_places_place_idx").on(t.placeId)],
+);

@@ -1,12 +1,13 @@
 /**
- * Reference-data seed: the Philippine destinations (the 25 densest Luzon and Visayas cities), the place categories and the place tags.
+ * Reference-data seed: the destinations (the 25 densest Luzon and Visayas cities), the place categories and the place tags.
  * Run with `npm run db:seed`. Production-safe and idempotent: inserts rows that are missing (by slug)
  * and never updates or deletes existing ones, so edits made in the admin (names, taglines, active flag, order) are kept
  * and destinations dropped from the list (e.g. siargao, el-nido) stay in a database that already has them.
- * One exception, once: a database still on the first tag list is converted to the tag groups (convertLegacyTags).
+ * Exceptions: a database still on the first tag list is converted to the tag groups once (convertLegacyTags), and tags
+ * with no icon get their default icon (an icon an admin set is never overwritten).
  * Sample places and photos are a separate, non-production step: `npm run db:seed:sample`.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { categories, destinations, placeTags, tagGroups, tags } from "../src/db/schema";
 import { categories as referenceCategories, destinations as referenceDestinations, legacyTags, tagGroups as referenceGroups } from "./reference-data";
 import { client, db } from "./connect";
@@ -42,8 +43,19 @@ async function seedTags() {
   );
   const insertedTags = await db.insert(tags).values(referenceTags).onConflictDoNothing({ target: tags.slug }).returning({ id: tags.id });
 
+  // Default icons, only where the icon was never set (null). An admin's pick is never overwritten, and neither is "No icon"
+  // (stored as an empty string for exactly this reason).
+  let icons = 0;
+  for (const g of referenceGroups) {
+    for (const t of g.tags) {
+      if (!t.icon) continue;
+      const filled = await db.update(tags).set({ icon: t.icon }).where(and(eq(tags.slug, t.slug), isNull(tags.icon))).returning({ id: tags.id });
+      icons += filled.length;
+    }
+  }
+
   const converted = await convertLegacyTags(referenceTags);
-  return { groups: insertedGroups.length, tags: insertedTags.length, totalTags: referenceTags.length, converted };
+  return { groups: insertedGroups.length, tags: insertedTags.length, totalTags: referenceTags.length, icons, converted };
 }
 
 /**
@@ -110,7 +122,7 @@ async function seed() {
 
   const insertedCategories = await db
     .insert(categories)
-    .values(referenceCategories.map((c, i) => ({ slug: c.slug, name: c.name, plural: c.plural, sortOrder: i })))
+    .values(referenceCategories.map((c, i) => ({ slug: c.slug, name: c.name, plural: c.plural, icon: c.icon, sortOrder: i })))
     .onConflictDoNothing({ target: categories.slug })
     .returning({ id: categories.id });
 
@@ -119,7 +131,7 @@ async function seed() {
   console.log(
     `Reference data: ${insertedDestinations.length} of ${referenceDestinations.length} destinations, ` +
       `${insertedCategories.length} of ${referenceCategories.length} categories, ${tagResult.groups} of ${referenceGroups.length} tag groups and ` +
-      `${tagResult.tags} of ${tagResult.totalTags} tags inserted (existing rows left untouched).` +
+      `${tagResult.tags} of ${tagResult.totalTags} tags inserted (existing rows left untouched), ${tagResult.icons} missing tag icons filled.` +
       (tagResult.converted ? " Converted the first tag list to the new groups." : ""),
   );
 }

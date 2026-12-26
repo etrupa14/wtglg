@@ -24,7 +24,7 @@ Then follow `deploy/README.md` section "First-time setup" (DNS, SES, IAM access 
 
 Notes:
 - Local state is the default. Keep `terraform.tfstate` safe (it is git-ignored), or enable the commented S3 backend in `versions.tf`.
-- **No access key is created by Terraform.** The `wtglg-server` IAM user exists with its policy; you create the key in the IAM
+- **No access key is created by Terraform.** The `wtggrlg-server` IAM user exists with its policy; you create the key in the IAM
   console and paste it into the server `.env`. That keeps the secret out of state.
 - Firewall (`lightsail.tf`): 80, 443/tcp, 443/udp open; 22 only for the Lightsail browser SSH client (alias
   `lightsail-connect`) plus anything in `ssh_allowed_cidrs` (default none). After the first apply, open Lightsail >

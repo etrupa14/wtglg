@@ -27,6 +27,14 @@ export function dedupeItems(items: PlanItem[]): PlanItem[] {
   return out;
 }
 
+/** The name of the one list the "+" adds to, across cities. */
+export const MY_PLACES = "My places";
+
+/** The list "+" adds to: the newest plan not tied to a city (destinationSlug ""). Older city plans are left as they are. */
+export function myPlacesPlan(plans: Plan[]): Plan | undefined {
+  return [...plans].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).find((p) => p.destinationSlug === "");
+}
+
 export function findPlanWith(plans: Plan[], ref: ItemRef): Plan | undefined {
   return plans.find((p) => p.items.some((i) => sameItem(i, ref)));
 }
@@ -43,7 +51,7 @@ function sanitizeItem(raw: unknown): PlanItem | null {
     slug: r.slug,
     destinationSlug: r.destinationSlug,
     name: r.name,
-    category: (isStr(r.category) ? r.category : "sights") as PlanItem["category"],
+    category: (isStr(r.category) ? r.category : "food") as PlanItem["category"],
     tone: r.tone === "blue" || r.tone === "violet" ? r.tone : "neutral",
     lat: r.lat,
     lng: r.lng,
@@ -55,7 +63,8 @@ function sanitizeItem(raw: unknown): PlanItem | null {
 function sanitizePlan(raw: unknown, newId: () => string): Plan | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  if (!isStr(r.id) || !isStr(r.name) || !isStr(r.destinationSlug) || !Array.isArray(r.items)) return null;
+  // destinationSlug "" = a list across cities ("My places"); older plans belong to one city.
+  if (!isStr(r.id) || !isStr(r.name) || typeof r.destinationSlug !== "string" || !Array.isArray(r.items)) return null;
   const stamp = new Date().toISOString();
   const plan: Plan = {
     id: isUuid(r.id) ? r.id : newId(),

@@ -4,7 +4,7 @@ import { requireCanAnywhere } from "@/lib/auth/session";
 import { facebookFetchEnabled } from "@/lib/feature-flags";
 import { can } from "@/lib/permissions";
 import { PlaceEditor } from "../PlaceEditor";
-import { allCategories, allTagGroups, editableDestinations } from "../queries";
+import { allCategories, allTagGroups, editableDestinations, neighbourhoodPickerData } from "../queries";
 import "@/styles/admin-places.css";
 import "@/styles/place-form.css";
 
@@ -15,6 +15,7 @@ export default async function NewPlacePage() {
   // Cities come back in the order staff set (sort order).
   const [destinations, categories, tags] = await Promise.all([editableDestinations(staff), allCategories(), allTagGroups()]);
   const approvable = destinations.filter((d) => can(staff, "place.approve", { destinationId: d.id })).map((d) => d.id);
+  const hoods = await neighbourhoodPickerData(staff, destinations.map((d) => d.id));
 
   return (
     <>
@@ -37,6 +38,7 @@ export default async function NewPlacePage() {
           tagGroups={tags}
           approvableDestinationIds={approvable}
           facebookFetch={facebookFetchEnabled()}
+          {...hoods}
         />
       )}
     </>

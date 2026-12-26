@@ -12,7 +12,7 @@ export type TagGroupRow = typeof tagGroups.$inferSelect;
 export type TagRow = typeof tags.$inferSelect;
 
 /** One tag as listed under a group: `home` is false where it only shows there (alsoIn). */
-export type GroupTag = { id: string; slug: string; label: string; active: boolean; home: boolean };
+export type GroupTag = { id: string; slug: string; label: string; icon: string | null; active: boolean; home: boolean };
 export type TagGroupWithTags = { id: string; slug: string; label: string; single: boolean; categoryIds: string[]; sortOrder: number; tags: GroupTag[] };
 
 /** The whole vocabulary (a few dozen rows): groups in order, tags in order. */
@@ -36,7 +36,7 @@ export async function listTagGroups(executor: Executor, { activeOnly = false } =
     sortOrder: g.sortOrder,
     tags: vocab.tags
       .filter((t) => tagGroupIds(t).includes(g.id) && (!activeOnly || t.active))
-      .map((t) => ({ id: t.id, slug: t.slug, label: t.label, active: t.active, home: t.groupId === g.id })),
+      .map((t) => ({ id: t.id, slug: t.slug, label: t.label, icon: t.icon, active: t.active, home: t.groupId === g.id })),
   }));
 }
 

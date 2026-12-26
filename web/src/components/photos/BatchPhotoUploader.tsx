@@ -8,6 +8,8 @@ import "@/styles/forms.css";
 import "@/styles/place-form.css";
 import "@/styles/photo-batch.css";
 import { MAX_UPLOAD_BYTES, PREPARE_MESSAGES, PrepareError, prepareImage, type PreparedImage } from "./prepare-image";
+import { PHOTO_SOURCES, SOURCE_LABELS, autoCredit, effectiveSource, isPhotoSource, isPostUrl, needsChecklist, type PhotoSource } from "@/lib/photos/source";
+import { SourceChecklist, SourcePicker, useRememberedSource } from "./SourcePicker";
 import type { PhotoUploadActions } from "./types";
 import { runUpload, type UploadStage } from "./upload-pipeline";
 
@@ -30,6 +32,8 @@ type Item = {
   progress: number;
   error: string | null;
   caption: string;
+  /** This photo's own source; null = the batch's. */
+  source: PhotoSource | null;
   previewUrl: string | null;
   prepared: PreparedImage | null;
   /** In storage already (only the confirm failed): retry repeats just that step. */
@@ -48,15 +52,22 @@ const OUTCOME_TEXT = { published: "Published", review: "Ready for review", slow:
  * Many photos at once for staff: each file gets its own row (thumbnail, progress, status, retry) and is sent
  * through the same prepare -> request -> PUT -> confirm pipeline as the single uploader, three at a time.
  * Credit, the rights tick and "Publish when ready" are shared by the batch; a caption per file is optional.
+ * "Where's this from?" is picked once for the batch (remembered in this browser) and can be changed per photo; an
+ * empty credit becomes "{Place} on Instagram" and so on, on the server. Photos from the business's socials or website
+ * need the checklist tick (one per batch), which the server checks again.
  */
+
 export function BatchPhotoUploader({
   placeId,
+  placeName,
   actions,
   getProgress,
   canPublish = false,
   onSettled,
 }: {
   placeId: string;
+  /** For the automatic credit shown as the credit's placeholder. */
+  placeName: string;
   actions: PhotoUploadActions;
   /** Where the given photos are in processing (server action). */
   getProgress: (placeId: string, photoIds: string[]) => Promise<BatchProgress[]>;
@@ -70,15 +81,18 @@ export function BatchPhotoUploader({
   const [items, setItems] = useState<Item[]>([]);
   const [credit, setCredit] = useState("");
   const [rights, setRights] = useState(false);
+  const [source, setSource] = useRememberedSource();
+  const [postUrl, setPostUrl] = useState("");
+  const [checked, setChecked] = useState(false);
   const [publish, setPublish] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   // Read at the moment a file is sent, so changing them mid-batch applies to files not yet sent.
-  const settings = useRef({ credit, rights, publish: publish && canPublish });
+  const settings = useRef({ credit, rights, publish: publish && canPublish, source, postUrl, checked });
   useEffect(() => {
-    settings.current = { credit, rights, publish: publish && canPublish };
-  }, [credit, rights, publish, canPublish]);
+    settings.current = { credit, rights, publish: publish && canPublish, source, postUrl, checked };
+  }, [credit, rights, publish, canPublish, source, postUrl, checked]);
 
   const started = useRef(new Set<string>());
   const aborts = useRef(new Map<string, () => void>());
@@ -117,7 +131,7 @@ export function BatchPhotoUploader({
     const accepted = files.slice(0, room);
     setNotice(accepted.length < files.length ? `A batch holds up to ${MAX_BATCH_FILES} photos. ${files.length - accepted.length} left out; send this batch, then add the rest.` : null);
     const fresh: Item[] = accepted.map((f) => ({
-      key: crypto.randomUUID(), name: f.name, status: "preparing", stage: "requesting", progress: 0, error: null, caption: "",
+      key: crypto.randomUUID(), name: f.name, status: "preparing", stage: "requesting", progress: 0, error: null, caption: "", source: null,
       previewUrl: null, prepared: null, resumeId: null, photoId: null, outcome: null, processedPolls: 0, sentAt: 0,
     }));
     setItems((all) => [...all, ...fresh]);
@@ -152,11 +166,21 @@ export function BatchPhotoUploader({
   // ---- sending: a small pool. Starting is driven by state, `started` guards against starting a file twice.
   const send = useCallback(
     async (item: Item) => {
-      const { credit: c, publish: p } = settings.current;
+      const { credit: c, publish: p, source: batchSource, postUrl: link, checked: tick } = settings.current;
+      const src = effectiveSource(batchSource, item.source);
       patch(item.key, { status: "sending", stage: "requesting", progress: 0, error: null });
       const outcome = await runUpload({
         actions,
-        fields: { placeId, caption: item.caption.trim() || undefined, credit: c.trim() || undefined, rightsConfirmed: true, ...(p ? { publishWhenReady: true } : {}) },
+        fields: {
+          placeId,
+          caption: item.caption.trim() || undefined,
+          credit: c.trim() || undefined,
+          ...(src ? { source: src } : {}),
+          ...(isPostUrl(link) ? { sourceUrl: link.trim() } : {}),
+          ...(needsChecklist(src) && tick ? { checklistConfirmed: true } : {}),
+          rightsConfirmed: true,
+          ...(p ? { publishWhenReady: true } : {}),
+        },
         prepared: item.prepared!,
         resumeId: item.resumeId,
         onStage: (stage) => patch(item.key, { stage }),
@@ -182,8 +206,15 @@ export function BatchPhotoUploader({
     }
   }, [items, send]);
 
+  // The checklist is needed as soon as one photo still to send comes from the business's socials or website.
+  const toSend = items.filter((i) => i.status === "ready" || i.status === "queued" || i.status === "error");
+  const missingSource = toSend.some((i) => !effectiveSource(source, i.source));
+  const checklistNeeded = toSend.some((i) => needsChecklist(effectiveSource(source, i.source)));
+  const linkInvalid = postUrl.trim() !== "" && !isPostUrl(postUrl);
+  const canStart = rights && !missingSource && (!checklistNeeded || checked) && !linkInvalid;
+
   function startBatch() {
-    if (!rights) return;
+    if (!canStart) return;
     setItems((all) => all.map((i) => (i.status === "ready" ? { ...i, status: "queued" } : i)));
   }
   function retry(key: string) {
@@ -303,9 +334,20 @@ export function BatchPhotoUploader({
               <div className="bu-main">
                 <p className="bu-name" title={item.name}>{item.name}</p>
                 <RowStatus item={item} />
+                {item.source && item.status !== "ready" && item.status !== "queued" ? <p className="bu-status">From: {SOURCE_LABELS[item.source]}</p> : null}
                 {item.status === "ready" || item.status === "queued" ? (
                   <details className="bu-caption">
-                    <summary>Caption</summary>
+                    <summary>{item.source ? `Caption · ${SOURCE_LABELS[item.source]}` : "Caption & source"}</summary>
+                    <label className="fm-label" htmlFor={`${uid}-${item.key}-src`}>Where&apos;s {item.name} from?</label>
+                    <select
+                      id={`${uid}-${item.key}-src`}
+                      className="input fm-input bu-src"
+                      value={item.source ?? ""}
+                      onChange={(e) => patch(item.key, { source: isPhotoSource(e.target.value) ? e.target.value : null })}
+                    >
+                      <option value="">Same as the batch{source ? ` (${SOURCE_LABELS[source]})` : ""}</option>
+                      {PHOTO_SOURCES.map((s) => <option key={s} value={s}>{SOURCE_LABELS[s]}</option>)}
+                    </select>
                     <label className="fm-label" htmlFor={`${uid}-${item.key}`}>Caption for {item.name} <span className="fm-optional">Optional</span></label>
                     <input
                       id={`${uid}-${item.key}`}
@@ -337,10 +379,40 @@ export function BatchPhotoUploader({
 
       {items.length > 0 && (
         <>
+          <SourcePicker value={source} onChange={setSource} />
+          {missingSource && <p className="help">Pick where these are from. You can change it per photo under &ldquo;Caption &amp; source&rdquo;.</p>}
+
+          <div className="fm-field">
+            <label className="fm-label" htmlFor={`${uid}-post`}>Link to the post <span className="fm-optional">Optional</span></label>
+            <input
+              id={`${uid}-post`}
+              className="input fm-input"
+              type="url"
+              inputMode="url"
+              maxLength={2000}
+              value={postUrl}
+              onChange={(e) => setPostUrl(e.target.value)}
+              placeholder="https://"
+              aria-invalid={linkInvalid || undefined}
+              aria-describedby={linkInvalid ? `${uid}-post-e` : undefined}
+            />
+            {linkInvalid && <p className="error" id={`${uid}-post-e`}><AlertCircle aria-hidden /> Use a link starting with http:// or https://.</p>}
+          </div>
+
           <div className="fm-field">
             <label className="fm-label" htmlFor={`${uid}-credit`}>Credit for the whole batch <span className="fm-optional">Optional</span></label>
-            <input id={`${uid}-credit`} className="input fm-input" maxLength={200} value={credit} onChange={(e) => setCredit(e.target.value)} placeholder="Photographer or source" />
+            <input
+              id={`${uid}-credit`}
+              className="input fm-input"
+              maxLength={200}
+              value={credit}
+              onChange={(e) => setCredit(e.target.value)}
+              placeholder={source ? autoCredit(source, placeName) : "Photographer or source"}
+            />
+            {source && !credit.trim() && <p className="help">Left empty, each photo is credited &ldquo;{autoCredit(source, placeName)}&rdquo; (or its own source&apos;s credit).</p>}
           </div>
+
+          {checklistNeeded && <SourceChecklist checked={checked} onChange={setChecked} />}
 
           {canPublish && (
             <label className="pf-toggle bu-toggle">
@@ -362,7 +434,7 @@ export function BatchPhotoUploader({
           </p>
 
           <div className="bu-actions">
-            <button type="button" className="btn btn-plan" onClick={startBatch} disabled={!rights || ready === 0 || preparing}>
+            <button type="button" className="btn btn-plan" onClick={startBatch} disabled={!canStart || ready === 0 || preparing}>
               {preparing ? <><Loader2 className="fm-spin" aria-hidden /> Preparing…</> : ready === 0 ? "Upload photos" : `Upload ${ready} ${ready === 1 ? "photo" : "photos"}`}
             </button>
             {finished.length > 0 && !inFlight && (

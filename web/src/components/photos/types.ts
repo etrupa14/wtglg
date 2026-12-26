@@ -1,4 +1,5 @@
 import type { PhotoIntakeError } from "@/lib/photos/intake";
+import type { PhotoSource } from "@/lib/photos/source";
 
 /** Everything a photo upload action can fail with: the intake codes plus the ones added around them. */
 export type PhotoErrorCode = PhotoIntakeError["code"] | "rate_limited" | "unexpected";
@@ -9,6 +10,10 @@ export type UploadRequestInput = {
   sizeBytes: number;
   caption?: string;
   credit?: string;
+  /** Staff only: where it came from, an optional link to the post, and the checklist tick for social/website photos. */
+  source?: PhotoSource;
+  sourceUrl?: string;
+  checklistConfirmed?: boolean;
   rightsConfirmed: boolean;
   /** Staff with photo.approve only: approve automatically once processing is done. Dropped for guests. */
   publishWhenReady?: boolean;

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { auditLog, categories, destinations, placeTags, places, tagGroups, tags, user } from "@/db/schema";
 import type { Staff } from "@/lib/auth/session";
 
@@ -82,7 +82,12 @@ async function redirected(p: Promise<unknown>): Promise<string> {
   expect(err?.message).toBe("NEXT_REDIRECT");
   return err.to as string;
 }
-const idFrom = (to: string) => to.split("/")[3].split("?")[0];
+/** Staff place URLs are /admin/places/<city>/<slug>; look the id up from the slugs. */
+async function idFrom(to: string): Promise<string> {
+  const [, , , city, slug] = to.split("?")[0].split("/");
+  const [row] = await db.select({ id: places.id }).from(places).innerJoin(destinations, eq(destinations.id, places.destinationId)).where(and(eq(destinations.slug, city), eq(places.slug, slug)));
+  return row.id;
+}
 
 beforeAll(async () => {
   await db.insert(user).values({ id: staffId, name: "Act Staff", email: `${staffId}@example.test`, status: "active" });
@@ -136,7 +141,7 @@ afterAll(async () => {
 
 async function create(dest: string, name: string, over: Record<string, string> = {}) {
   const to = await redirected(createPlaceAction({}, placeForm(dest, name, over)));
-  const id = idFrom(to);
+  const id = await idFrom(to);
   made.add(id);
   return { id, to };
 }
@@ -264,7 +269,7 @@ describe("updatePlaceAction and status actions", () => {
   it("edits, rejects a bad edit, and refuses another destination", async () => {
     const { id } = await create(destA, "Edit Me", { lat: "9.45" });
     const edit = (o: Record<string, string>) => updatePlaceAction({}, form({ id, categoryId, name: "Edit Me", lat: "9.45", lng: "126.1563", ...o }));
-    expect(await redirected(edit({ tip: "Cash only" }))).toBe(`/admin/places/${id}?saved=saved`);
+    expect(await redirected(edit({ tip: "Cash only" }))).toBe(`/admin/places/act-a-${run}/edit-me?saved=saved`);
     expect((await db.select().from(places).where(eq(places.id, id)))[0].tip).toBe("Cash only");
     expect((await edit({ lat: "999" })).fieldErrors?.lat).toBeTruthy();
     setStaff("moderator", [destB]);
@@ -304,7 +309,7 @@ describe("merge", () => {
     setStaff("moderator", [destA]);
     await expect(mergePlaceAction({}, form({ id: a.id, targetId: c.id }))).rejects.toThrow("NEXT_NOT_FOUND");
     expect((await mergePlaceAction({}, form({ id: a.id, targetId: "nope" }))).fieldErrors?.targetId).toBeTruthy();
-    expect(await redirected(mergePlaceAction({}, form({ id: a.id, targetId: b.id })))).toBe(`/admin/places/${b.id}?saved=merged`);
+    expect(await redirected(mergePlaceAction({}, form({ id: a.id, targetId: b.id })))).toBe(`/admin/places/act-a-${run}/merge-dst?saved=merged`);
     expect((await db.select().from(places).where(eq(places.id, a.id)))[0]).toMatchObject({ status: "merged", mergedIntoId: b.id });
   });
 

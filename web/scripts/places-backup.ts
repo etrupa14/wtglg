@@ -9,7 +9,10 @@
  * phone, website…), already exists. Photos are not included (they live in storage, not the database).
  * Tags are saved as slugs; on load, a tag is added when it exists and applies to the place's category (its group, or a
  * group it is also in, shows for that category). Others are skipped and listed. Slugs of the first tag list are mapped
- * (community → local-favourite, commercial → chain; small is gone).
+ * (community → local-favourite, commercial → chain; small is gone). Places saved under a category retired on 2026-12-26
+ * (café, bar, beach, ...) load into Food, as migration 0010 did with the database.
+ * The neighbourhood ("Buting") is saved by name with its other names; on load it's matched in the city by name or
+ * alias, or created.
  * "Author verified" is saved as its date and the verifier's email; on load the verifier is the staff member with that
  * email, or none (the date is kept either way).
  * Optional: a different file as the last argument, e.g. `npm run db:places:load -- data/old.json`.
@@ -18,7 +21,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { sql } from "drizzle-orm";
 import { client, db } from "./connect";
-import { legacyTags } from "./reference-data";
+import { legacyCategories, legacyTags } from "./reference-data";
 
 const FILE = process.argv[3] ?? "data/places.json";
 
@@ -33,7 +36,11 @@ type SavedPlace = {
   /** Author verified: when, and the email of the staff member who verified (matched again on load). Absent in older files. */
   verifiedAt?: string | null;
   verifiedByEmail?: string | null;
+  /** Neighbourhood name and aliases. Absent in older files (their `area` text is the neighbourhood then). */
+  neighbourhood?: { name: string; aliases: string[] } | null;
 };
+
+const slugOf = (name: string) => name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "area";
 
 async function save() {
   const rows = await db.execute<SavedPlace & { id: string }>(sql`
@@ -43,6 +50,7 @@ async function save() {
            p.is_hidden_gem as "isHiddenGem", p.is_community_pick as "isCommunityPick", p.status,
            p.published_at as "publishedAt", p.verified_at as "verifiedAt",
            (select u.email from staff_users u where u.id = p.verified_by) as "verifiedByEmail",
+           (select json_build_object('name', n.name, 'aliases', n.aliases) from neighbourhoods n where n.id = p.neighbourhood_id) as neighbourhood,
            coalesce((select json_agg(json_build_object('kind', i.kind, 'value', i.value_normalized) order by i.kind, i.value_normalized)
                      from place_identifiers i where i.place_id = p.id), '[]'::json) as identifiers,
            coalesce((select json_agg(t.slug order by g.sort_order, t.sort_order, t.slug)
@@ -62,7 +70,8 @@ async function load() {
   if (file.version !== 1 || !Array.isArray(file.places)) throw new Error(`${FILE} is not a places file.`);
   const result = { added: 0, alreadyThere: 0, missingCityOrCategory: [] as string[], unknownTags: new Set<string>() };
   await db.transaction(async (tx) => {
-    for (const p of file.places) {
+    for (const entry of file.places) {
+      const p = { ...entry, category: legacyCategories.remap[entry.category] ?? entry.category };
       const [ref] = await tx.execute<{ destination_id: string | null; category_id: string | null }>(sql`
         select (select id from destinations where slug = ${p.destination}) as destination_id,
                (select id from categories where slug = ${p.category}) as category_id`);
@@ -76,11 +85,34 @@ async function load() {
             on i.kind::text = x.kind and i.value_normalized = x.value
         ) c`);
       if (clash.n > 0) { result.alreadyThere++; continue; }
+      // The neighbourhood: by name or alias in the city, else created (slug kept clear of places and other neighbourhoods).
+      const hoodName = (p.neighbourhood?.name ?? p.area ?? "").trim();
+      let neighbourhoodId: string | null = null;
+      if (hoodName) {
+        const [hit] = await tx.execute<{ id: string }>(sql`
+          select id from neighbourhoods where destination_id = ${ref.destination_id}
+            and (lower(name) = lower(${hoodName}) or lower(${hoodName}) = any(select lower(a) from unnest(aliases) a)) limit 1`);
+        if (hit) neighbourhoodId = hit.id;
+        else {
+          let slug = slugOf(hoodName);
+          for (let n = 2; ; n++) {
+            const [taken] = await tx.execute<{ n: number }>(sql`
+              select count(*)::int as n from (select 1 from neighbourhoods where destination_id = ${ref.destination_id} and slug = ${slug}
+                union all select 1 from places where destination_id = ${ref.destination_id} and slug = ${slug}) t`);
+            if (!taken.n) break;
+            slug = `${slugOf(hoodName)}-${n}`;
+          }
+          const [created] = await tx.execute<{ id: string }>(sql`
+            insert into neighbourhoods (destination_id, name, slug, aliases)
+            values (${ref.destination_id}, ${hoodName}, ${slug}, ${p.neighbourhood?.aliases ?? []}::text[]) returning id`);
+          neighbourhoodId = created.id;
+        }
+      }
       const [row] = await tx.execute<{ id: string }>(sql`
-        insert into places (destination_id, category_id, slug, name, name_normalized, description, area, address, address_normalized,
+        insert into places (destination_id, category_id, slug, name, name_normalized, description, area, neighbourhood_id, address, address_normalized,
                             location, phone, website, hours, tip, is_hidden_gem, is_community_pick, status, published_at,
                             verified_at, verified_by)
-        values (${ref.destination_id}, ${ref.category_id}, ${p.slug}, ${p.name}, ${p.nameNormalized}, ${p.description}, ${p.area},
+        values (${ref.destination_id}, ${ref.category_id}, ${p.slug}, ${p.name}, ${p.nameNormalized}, ${p.description}, ${neighbourhoodId ? "" : p.area}, ${neighbourhoodId},
                 ${p.address}, ${p.addressNormalized}, st_setsrid(st_makepoint(${p.lng}, ${p.lat}), 4326), ${p.phone}, ${p.website},
                 ${p.hours}, ${p.tip}, ${p.isHiddenGem}, ${p.isCommunityPick}, ${p.status}, ${p.publishedAt},
                 ${p.verifiedAt ?? null}, (select id from staff_users where ${p.verifiedAt ?? null}::timestamptz is not null and lower(email) = lower(${p.verifiedByEmail ?? ""})))

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 
 type Item = { href: string; label: string; count?: number };
 
-/** The two main places in the staff area. Marks the current one; the review count is read out with the label. */
+/** The main sections of the staff area. Marks the current one; the review count is read out with the label. */
 export function AdminNav({ items }: { items: Item[] }) {
   const pathname = usePathname();
   return (

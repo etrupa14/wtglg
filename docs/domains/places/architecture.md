@@ -83,6 +83,7 @@ Callers of the service: the Places admin server actions (`web/src/app/admin/(con
 | `phone`, `website`, `hours`, `tip` | Nullable free text. `hours` is a display string, not structured. |
 | `is_hidden_gem`, `is_community_pick` | Staff-set flags, surface as `tags: ["gem" \| "community"]`. `is_community_pick` is also set when a community suggestion is approved. |
 | `verified_at`, `verified_by` | Author verified (migration `0006_author_verified`): when and by whom (staff user, `ON DELETE SET NULL`). Surfaces as `tags: ["verified", …]` (first) and `verifiedAt`. |
+| `owner_verified_at`, `owner_verified_invite_id` | Owner verified (migration `0011_tag_icons_owner_verified`): when the business approved its preview link, and that invite (FK `business_invites`, `ON DELETE SET NULL`). Set/cleared only by `setOwnerVerified` / `clearOwnerVerified` (`web/src/lib/places/owner-verified.ts`), audited as `place.owner_verify` / `place.owner_unverify`. Surfaces as `ownerVerifiedAt`. |
 | `status` | `pending` (default) · `approved` · `rejected` · `hidden` · `merged` |
 | `merged_into_id` | Survivor of a merge (self FK) |
 | `created_by_id` | Staff user (null for guest/system) |
@@ -96,7 +97,7 @@ Index `places_destination_status_idx (destination_id, status)` serves the visito
 | Table | Columns | Notes |
 |---|---|---|
 | `tag_groups` | `id`, `slug` unique, `label`, `sort_order`, `single` (pick one), `category_ids uuid[]` (empty = every category; no FK) | The headings. Taxonomy in [place-editor.md](./place-editor.md#tags). |
-| `tags` | `id` uuid, `slug` unique, `label`, `group_id` → tag_groups, `also_in_group_ids uuid[]`, `sort_order` (within the group), `active`, timestamps; index `tags_group_idx` | Seeded insert-only by slug from `web/scripts/reference-data.ts` (`npm run db:seed`); managed in Settings → Tags. Migration 0005 turned the old free-text `group` into `tag_groups` rows; the seed then converted the first tag list once (see place-editor.md). |
+| `tags` | `id` uuid, `slug` unique, `label`, `group_id` → tag_groups, `also_in_group_ids uuid[]`, `sort_order` (within the group), `active`, `icon` (registry key; null = never set, "" = No icon), timestamps; index `tags_group_idx` | Seeded insert-only by slug from `web/scripts/reference-data.ts` (`npm run db:seed`); managed in Settings → Tags. Migration 0005 turned the old free-text `group` into `tag_groups` rows; the seed then converted the first tag list once (see place-editor.md). |
 | `place_tags` | `place_id` → places (cascade), `tag_id` → tags (cascade), PK `(place_id, tag_id)`, index `place_tags_tag_idx (tag_id)` | One row per tag on a place. The tag-id index serves "places with tag X" (filters, later search/RAG). |
 
 Built as rows, not a text array on `places`, so a tag can be renamed in one place, grouped, ordered, and joined for filtering and retrieval.

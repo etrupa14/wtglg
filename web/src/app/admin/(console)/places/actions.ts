@@ -11,6 +11,9 @@ import { requireCan, requireCanAnywhere, requireStaff } from "@/lib/auth/session
 import { can, canAnywhere } from "@/lib/permissions";
 import { errorCode } from "@/lib/log";
 import { recordPlaceSource } from "@/lib/imports";
+import { adminPlacePath } from "@/lib/places/admin-path";
+import { NeighbourhoodError, createNeighbourhood } from "@/lib/neighbourhoods";
+import type { Staff } from "@/lib/auth/session";
 import {
   DuplicateIdentifierError,
   InvalidPlaceStateError,
@@ -57,6 +60,7 @@ function domainFailure(err: unknown, formData: FormData): ActionState | null {
   if (err instanceof PlaceValidationError || err instanceof InvalidPlaceStateError) return failed(err.message, formData);
   if (err instanceof PlacePermissionError) return failed("You can't do that in this destination.", formData);
   if (err instanceof PlaceNotFoundError) return failed("That place no longer exists.", formData);
+  if (err instanceof NeighbourhoodError) return failed(err.message, formData, { neighbourhoodId: err.message });
   if (isUniqueViolation(err)) return failed("Someone saved a place with the same name or identifier a moment ago. Try again.", formData);
   return null;
 }
@@ -73,7 +77,22 @@ function locationErrors(state: ActionState, formData: FormData): ActionState {
 
 function refreshAdmin(placeId?: string) {
   revalidatePath("/admin/places");
-  if (placeId) revalidatePath(`/admin/places/${placeId}`);
+  if (placeId) revalidatePath("/admin/places/[city]/[place]", "page");
+}
+
+/**
+ * The editor's neighbourhood: "Add a new neighbourhood" text is created in the city (or matched to an existing one by
+ * name or alias) and becomes the id. Needs neighbourhood.manage there; the service checks.
+ */
+async function pickNeighbourhood(
+  fields: { neighbourhoodId?: string | null; newNeighbourhood?: string },
+  destinationId: string,
+  staff: Staff,
+): Promise<string | null | undefined> {
+  const text = fields.newNeighbourhood?.trim();
+  if (!text) return fields.neighbourhoodId;
+  const row = await createNeighbourhood({ destinationId, name: text }, staff);
+  return row.id;
 }
 
 async function placeScope(id: string) {
@@ -105,8 +124,10 @@ export async function createPlaceAction(_prev: ActionState, formData: FormData):
 
   let id: string;
   try {
+    const { newNeighbourhood, ...rest } = fields;
+    const neighbourhoodId = await pickNeighbourhood({ neighbourhoodId: rest.neighbourhoodId, newNeighbourhood }, rest.destinationId, staff);
     const created = await createPlace(
-      { ...fields, tagSlugs: tags, identifierFields: { facebook, instagram, threads, googlePlaceId } },
+      { ...rest, neighbourhoodId, tagSlugs: tags, identifierFields: { facebook, instagram, threads, googlePlaceId } },
       { type: "staff", staff, approve: intent === "approve" },
     );
     id = created.id;
@@ -126,7 +147,7 @@ export async function createPlaceAction(_prev: ActionState, formData: FormData):
     }
   }
   refreshAdmin();
-  redirect(`/admin/places/${id}?saved=${intent === "approve" ? "approved" : "created"}`);
+  redirect(`${await adminPlacePath(id)}?saved=${intent === "approve" ? "approved" : "created"}`);
 }
 
 // ---------------------------------------------------------------- live duplicate check
@@ -181,15 +202,20 @@ export async function updatePlaceAction(_prev: ActionState, formData: FormData):
   await expandLocationField(formData);
   const parsed = editFormSchema.safeParse(formObject(formData));
   if (!parsed.success) return locationErrors(invalid(parsed.error, formData), formData);
-  const { id, tags, ...fields } = parsed.data;
+  const { id, tags, newNeighbourhood, ...fields } = parsed.data;
   const patch = { ...fields, tagSlugs: tags };
   const scope = await placeScope(id);
   if (!scope) return failed("That place no longer exists.", formData);
   await requireCan("place.edit", { destinationId: scope.destinationId });
   // Staff without place.approve don't get the field; a forged one is ignored unless allowed (the service checks a real change too).
   if (patch.authorVerified !== undefined && !can(staff, "place.approve", { destinationId: scope.destinationId })) delete patch.authorVerified;
+  // Removing Owner verified also needs place.approve (the service refuses it otherwise).
+  if (patch.ownerVerified !== undefined && !can(staff, "place.approve", { destinationId: scope.destinationId })) {
+    return failed("Only staff who can publish here can remove Owner verified.", formData, { ownerVerified: "You can't change this in this city." });
+  }
 
   try {
+    patch.neighbourhoodId = await pickNeighbourhood({ neighbourhoodId: patch.neighbourhoodId, newNeighbourhood }, scope.destinationId, staff);
     await updatePlace(id, patch, staff);
   } catch (err) {
     const known = domainFailure(err, formData);
@@ -197,7 +223,7 @@ export async function updatePlaceAction(_prev: ActionState, formData: FormData):
     throw err;
   }
   refreshAdmin(id);
-  redirect(`/admin/places/${id}?saved=saved`);
+  redirect(`${await adminPlacePath(id)}?saved=saved`);
 }
 
 // ---------------------------------------------------------------- status
@@ -226,7 +252,7 @@ export async function placeStatusAction(_prev: ActionState, formData: FormData):
     throw err;
   }
   refreshAdmin(id);
-  redirect(`/admin/places/${id}?saved=${intent}`);
+  redirect(`${await adminPlacePath(id)}?saved=${intent}`);
 }
 
 // ---------------------------------------------------------------- merge
@@ -250,7 +276,7 @@ export async function mergePlaceAction(_prev: ActionState, formData: FormData): 
   }
   refreshAdmin(id);
   refreshAdmin(targetId);
-  redirect(`/admin/places/${targetId}?saved=merged`);
+  redirect(`${await adminPlacePath(targetId)}?saved=merged`);
 }
 
 export type MergeTarget = { id: string; name: string; status: string; destinationName: string; address: string };

@@ -1,17 +1,15 @@
 import type { Category, CategorySlug } from "./types";
 
-/** Launch categories. Safe to import from client components. */
-export const categories: Category[] = [
-  { slug: "food", name: "Food", plural: "Food" },
-  { slug: "cafe", name: "Café", plural: "Cafés" },
-  { slug: "bar", name: "Bar", plural: "Bars" },
-  { slug: "beach", name: "Beach", plural: "Beaches" },
-  { slug: "viewpoint", name: "Viewpoint", plural: "Viewpoints" },
-  { slug: "nature", name: "Nature", plural: "Nature" },
-  { slug: "tour", name: "Island tour", plural: "Island tours" },
-  { slug: "sights", name: "Sight", plural: "Sights" },
-  { slug: "stay", name: "Stay", plural: "Stays" },
-  { slug: "shopping", name: "Shopping", plural: "Shopping" },
+/**
+ * Launch categories (decision 2026-12-26), in display order. `icon` is the lucide icon name stored in
+ * `categories.icon`; CategoryIcon bundles the matching components. Safe to import from client components and from
+ * the migrate image (no dependencies).
+ */
+export const categories: (Category & { icon: string })[] = [
+  { slug: "food", name: "Food", plural: "Food", icon: "utensils" }, // restaurants, cafés, bakeries, street food
+  { slug: "sports", name: "Sports", plural: "Courts & gyms", icon: "dumbbell" }, // courts, gyms, boxing, climbing
+  { slug: "clothing", name: "Clothing", plural: "Clothing shops", icon: "shirt" }, // streetwear, ukay, local brands, sneakers
+  { slug: "events", name: "Gigs & events", plural: "Gig spots", icon: "mic-vocal" }, // gig bars, venues, concert halls
 ];
 
 export function categoryName(slug: CategorySlug): string {

@@ -51,3 +51,18 @@ export function formatDistance(km: number): string {
   if (km < 1) return `${Math.round(km * 1000)} m`;
   return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
 }
+
+/** Straight-line walking pace (km/h) and the distance past which we suggest driving. */
+export const WALK_KMH = 5;
+export const DRIVE_KMH = 20;
+export const WALK_MAX_KM = 1.5;
+
+/**
+ * A rough travel estimate from the straight-line distance, always marked "~": real routes are longer. Walking up to
+ * 1.5 km at 5 km/h, then driving at a city-traffic 20 km/h. "~600 m · ~8 min walk", "~4.2 km · ~13 min drive".
+ */
+export function travelEstimate(km: number): { distance: string; time: string; mode: "walk" | "drive" } {
+  const walk = km <= WALK_MAX_KM;
+  const minutes = Math.max(1, Math.round((km / (walk ? WALK_KMH : DRIVE_KMH)) * 60));
+  return { distance: `~${formatDistance(km)}`, time: `~${minutes} min ${walk ? "walk" : "drive"}`, mode: walk ? "walk" : "drive" };
+}

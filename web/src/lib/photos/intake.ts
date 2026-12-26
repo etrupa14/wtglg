@@ -8,6 +8,7 @@ import { writeAudit } from "@/lib/audit";
 import { can, type StaffActor } from "@/lib/permissions";
 import { loadStaffActor } from "./actor";
 import { revalidatePublicData } from "@/lib/data";
+import { enqueueSeoRefresh } from "@/lib/seo/queue";
 import { cleanOriginal, processImage } from "@/lib/images";
 import { enqueuePhotoProcessing } from "@/lib/jobs";
 import {
@@ -25,10 +26,11 @@ import {
   variantKey,
 } from "@/lib/storage";
 import { invalidatePhotoCache } from "@/lib/storage/cdn";
+import { PHOTO_SOURCES, creditFor, needsChecklist } from "./source";
 
 export class PhotoIntakeError extends Error {
   constructor(
-    readonly code: "rights_required" | "invalid" | "place_not_found" | "photo_not_found" | "upload_missing" | "upload_invalid" | "not_approved" | "not_processed" | "place_unavailable" | "forbidden" | "already_confirmed",
+    readonly code: "rights_required" | "invalid" | "place_not_found" | "photo_not_found" | "upload_missing" | "upload_invalid" | "not_approved" | "not_processed" | "place_unavailable" | "forbidden" | "already_confirmed" | "checklist_required",
     message: string,
   ) {
     super(message);
@@ -45,6 +47,8 @@ const requestSchema = z.strictObject({
   caption: z.string().trim().max(300).optional(),
   credit: z.string().trim().max(200).optional(),
   sourceUrl: z.url({ protocol: /^https?$/ }).max(2000).optional(),
+  /** Where staff say it came from ("Where's this from?"). Staff only. */
+  source: z.enum(PHOTO_SOURCES).optional(),
 });
 
 export type PhotoUploadRequest = Omit<z.input<typeof requestSchema>, "contentType"> & {
@@ -56,6 +60,11 @@ export type PhotoUploadRequest = Omit<z.input<typeof requestSchema>, "contentTyp
    * once processing has finished ("Publish when ready"). Refused (`forbidden`) otherwise; ignored for guests.
    */
   publishWhenReady?: boolean;
+  /**
+   * Staff only: "I checked this" on the checklist shown for photos taken from the business's socials or website.
+   * Must be literally `true` when `source` is facebook, instagram, threads or website (`checklist_required`).
+   */
+  checklistConfirmed?: boolean;
 };
 
 /**
@@ -70,8 +79,11 @@ const PUBLIC_CACHE = "public, max-age=31536000, immutable";
 /** Step 1 for a visitor. `guestId` comes from the server-side guest session, never from the request body. */
 export async function requestGuestPhotoUpload(input: PhotoUploadRequest, guestId: string) {
   if (!z.uuid().safeParse(guestId).success) throw new PhotoIntakeError("invalid", "Invalid guest.");
-  // A guest can never ask for automatic approval, whatever the body says.
-  return createPhotoUpload({ ...input, publishWhenReady: false }, { guestId });
+  // A guest can never ask for automatic approval or say where a photo came from, whatever the body says.
+  const { source: _source, checklistConfirmed: _checked, ...rest } = input;
+  void _source;
+  void _checked;
+  return createPhotoUpload({ ...rest, publishWhenReady: false }, { guestId });
 }
 
 /** Step 1 for staff. `staff` is the actor from `requireStaff()`; they must be allowed to edit places in the place's destination. */
@@ -91,14 +103,18 @@ async function createPhotoUpload(
   if (input.rightsConfirmed !== true) {
     throw new PhotoIntakeError("rights_required", "Confirm you took this photo or have permission to share it.");
   }
-  const { rightsConfirmed: _rights, publishWhenReady, ...rest } = input;
+  const { rightsConfirmed: _rights, publishWhenReady, checklistConfirmed, ...rest } = input;
   void _rights;
   const parsed = requestSchema.safeParse(rest);
   if (!parsed.success) throw new PhotoIntakeError("invalid", z.prettifyError(parsed.error));
   const data = parsed.data;
+  // Photos taken from the business's own pages: staff must have gone through the checklist (one tick per batch).
+  if (needsChecklist(data.source) && checklistConfirmed !== true) {
+    throw new PhotoIntakeError("checklist_required", "Tick the checklist first: it's needed for photos from the business's socials or website.");
+  }
 
   const [place] = await db
-    .select({ id: places.id, status: places.status, destinationId: places.destinationId })
+    .select({ id: places.id, name: places.name, status: places.status, destinationId: places.destinationId })
     .from(places)
     .where(eq(places.id, data.placeId))
     .limit(1);
@@ -131,8 +147,10 @@ async function createPhotoUpload(
       storageKey,
       status: "pending",
       caption: data.caption ?? "",
-      credit: data.credit ?? "",
+      // Empty credit + a source: "Yohannes Cafe on Instagram", "wtggrlg", ... (staff can edit it later).
+      credit: creditFor(data.credit, data.source, place.name),
       sourceUrl: data.sourceUrl ?? null,
+      source: data.source ?? null,
       submittedByGuestId: guestId,
       submittedByStaffId: staffId,
       rightsConfirmedAt: new Date(),
@@ -146,6 +164,7 @@ async function createPhotoUpload(
         placeId: data.placeId,
         contentType: data.contentType,
         sizeBytes: data.sizeBytes,
+        ...(data.source ? { source: data.source, checklistConfirmed: checklistConfirmed === true } : {}),
         ...(publishWhenReady === true ? { publishWhenReady: true } : {}),
       },
     });
@@ -379,6 +398,7 @@ export async function setPhotoStatus(photoId: string, status: "pending" | "appro
   // It was public and no longer is: drop the cached copies too (best-effort, never throws).
   if (result.wasPublic) await invalidatePhotoCache(result.placeId, photoId);
   revalidatePublicData(await destinationSlugOf(result.placeId));
+  await enqueueSeoRefresh({ placeIds: [result.placeId] });
 }
 
 /** Exactly one cover per place; only approved photos qualify. The actor must hold "photo.approve" for the place's destination. */
@@ -416,6 +436,7 @@ export async function setCoverPhoto(placeId: string, photoId: string, actor: Sta
     });
   });
   revalidatePublicData(await destinationSlugOf(placeId));
+  await enqueueSeoRefresh({ placeIds: [placeId] });
 }
 
 /**
@@ -457,6 +478,9 @@ export async function setCoverIfNone(placeId: string, photoId: string, actor: St
     });
     return true;
   });
-  if (done) revalidatePublicData(await destinationSlugOf(placeId));
+  if (done) {
+    revalidatePublicData(await destinationSlugOf(placeId));
+    await enqueueSeoRefresh({ placeIds: [placeId] });
+  }
   return done;
 }

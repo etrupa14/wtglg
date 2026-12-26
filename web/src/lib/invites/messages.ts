@@ -1,26 +1,44 @@
 /**
- * Ready-to-send messages for asking a business. Pure (safe for client components). Warm, short, and
- * honest about what we are: a free trip-planning guide, not the business's owner or seller.
+ * Ready-to-send messages for a business, in the wtggrlg voice (see the wtggrlg-voice skill's reference message): a
+ * neighbour dropping by, not a company pitching. Who we are (a few people keeping a list of good spots around the
+ * place's area), why (we like the place), what they can do, and that no is fine. English only.
+ * Pure (safe for client components).
  */
 
-export type InviteMessages = { en: string; fil: string; subject: string };
+/**
+ * The two scenarios of an invite (`business_invites.kind`):
+ * - "ask_first": the place isn't public yet; the business previews it privately and decides.
+ * - "published": the place is already live; the message says so and what they can do about it.
+ */
+export const INVITE_KINDS = ["ask_first", "published"] as const;
+export type InviteKind = (typeof INVITE_KINDS)[number];
+export const INVITE_KIND_LABEL: Record<InviteKind, string> = { ask_first: "Ask first", published: "Already published" };
 
-export function inviteMessages({ placeName, link, days }: { placeName: string; link: string; days: number }): InviteMessages {
+export type InviteMessages = { subject: string; body: string };
+
+/**
+ * `area` is the place's neighbourhood, else its city ("Buting", "Pasig"); without one the message just says
+ * "around here". Never the whole country.
+ */
+export function inviteMessages({ kind = "ask_first", placeName, link, days, area }: { kind?: InviteKind; placeName: string; link: string; days: number; area?: string }): InviteMessages {
+  const where = area?.trim() || "here";
+  if (kind === "published") {
+    return {
+      subject: `We've added ${placeName} to our list`,
+      body: [
+        `Hi ${placeName}! We're wtggrlg — just a few of us keeping a list of good spots around ${where}. We really like your place, so we've added it: ${link}`,
+        `Have a look. You can fix anything that's off, pick which photos we can use (or send your own) — or ask us to take it down. Totally fine either way, no questions asked. The link works for ${days} days.`,
+        `Salamat!`,
+      ].join("\n\n"),
+    };
+  }
   return {
-    subject: `Can we list ${placeName} on wtggrlg?`,
-    en: [
-      `Hi ${placeName}! We're wtggrlg, a free trip-planning guide for the Philippines.`,
-      `We'd love to recommend you to travellers. Before anything goes live, here's a private preview of your listing:`,
-      link,
-      `You can approve it, suggest changes, choose which photos we may use (or add your own), or tell us not to list you. It takes about a minute.`,
-      `The link works for ${days} days. Salamat!`,
-    ].join("\n\n"),
-    fil: [
-      `Hi ${placeName}! Kami ang wtggrlg, isang libreng trip-planning guide para sa Pilipinas.`,
-      `Gusto sana naming i-recommend kayo sa mga traveller. Bago namin i-publish, heto ang private preview ng listing ninyo:`,
-      link,
-      `Pwede ninyong i-approve, mag-suggest ng changes, piliin kung aling photos ang okay gamitin (o mag-upload ng sarili ninyo), o sabihin kung ayaw ninyong ma-list. Mga isang minuto lang.`,
-      `Valid ang link nang ${days} araw. Maraming salamat!`,
+    subject: `Can we point people to ${placeName}?`,
+    body: [
+      `Hi ${placeName}! We're wtggrlg, just a few of us keeping a list of good spots around ${where}. We really like your place and want to point people your way.`,
+      `Here's a private preview of how it'd look (nothing's public yet): ${link}`,
+      `You can approve it, fix anything, pick which photos we can use (or send your own), or tell us you'd rather not be on it. Totally fine either way. Takes about a minute; the link works for ${days} days.`,
+      `Salamat!`,
     ].join("\n\n"),
   };
 }

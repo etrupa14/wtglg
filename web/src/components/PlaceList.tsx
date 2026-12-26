@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { Category, Place, PlaceLabel } from "@/lib/types";
+import { PoseWtg } from "./brand/Poses";
+import { TagIcon } from "./TagIcon";
 
 /** Old links used `?category=tag-parking` for a tag; they still work. */
 const TAG_PREFIX = "tag-";
@@ -78,6 +80,7 @@ export function PlaceList({
               const on = l.slug === tagSlug;
               return (
                 <Link key={l.slug} href={href(selected, on ? null : l.slug)} className="filter filter-tag" aria-current={on ? "true" : undefined} scroll={false} replace>
+                  <TagIcon icon={l.icon} />
                   {l.label}
                 </Link>
               );
@@ -91,7 +94,16 @@ export function PlaceList({
           {shown.map((p) => children[p.id])}
         </ul>
       ) : (
-        <p className="results-sub" style={{ padding: "var(--space-8) 0" }}>{places.length ? "Nothing approved in this category yet." : "No places here yet. Check back soon."}</p>
+        <div className="empty">
+          <PoseWtg height={110} />
+          {places.length ? (
+            <p className="body-sm">Nothing here for that yet. Try another filter.</p>
+          ) : (
+            <p className="body-sm">
+              Nothing around here yet. Know a spot? <Link href="/suggest">Suggest it.</Link>
+            </p>
+          )}
+        </div>
       )}
     </>
   );

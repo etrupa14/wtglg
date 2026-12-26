@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "../styles/tokens.css";
 @import "../styles/components.css" layer(components);
+@import "../styles/discovery.css" layer(components);
+@import "../styles/zine.css" layer(components);
 
 @theme inline {
   --font-sans: var(--font-jakarta), system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -15,6 +17,6 @@
 }
 
 html { color-scheme: light dark; }
-body { background: var(--surface); color: var(--ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+body { background: var(--paper); color: var(--ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 
 :root { --font-sans: var(--font-jakarta), system-ui, -apple-system, "Segoe UI", sans-serif; }

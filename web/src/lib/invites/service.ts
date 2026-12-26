@@ -19,15 +19,18 @@ import {
   tags,
   user,
   type BusinessRequestedChanges,
+  neighbourhoods,
 } from "@/db/schema";
 import { writeAudit } from "@/lib/audit";
 import { can, type StaffActor } from "@/lib/permissions";
 import { previewUrlFor } from "@/lib/photos/admin";
 import { PhotoIntakeError, confirmPhotoUploaded, requestGuestPhotoUpload, setPhotoStatus, type PhotoUploadRequest } from "@/lib/photos/intake";
-import { InvalidPlaceStateError, PlaceNotFoundError, PlacePermissionError, approvePlace, hidePlace } from "@/lib/places";
+import { InvalidPlaceStateError, PlaceNotFoundError, PlacePermissionError, afterPlaceHidden, approvePlace, canOwnerVerify, clearOwnerVerified, hidePlace, hidePlaceForBusiness, setOwnerVerified } from "@/lib/places";
+import { revalidatePublicData } from "@/lib/data";
+import { enqueueSeoRefresh } from "@/lib/seo/queue";
 import { createRateLimiter, type RateLimiter } from "@/lib/rate-limit";
 import { ATTENTION_LABEL, type AttentionReason } from "./attention";
-import { inviteMessages, type InviteMessages } from "./messages";
+import { INVITE_KINDS, inviteMessages, type InviteKind, type InviteMessages } from "./messages";
 import { CHANGE_FIELDS, fieldErrorsOf, respondSchema, type ChangeField, type Decision, type RespondInput, type ResponderRole } from "./schemas";
 import { hashToken, isTokenShaped, newToken, sameDigest } from "./token";
 
@@ -138,10 +141,11 @@ async function loadActor(staffId: string | null): Promise<StaffActor | null> {
 
 async function placeOf(placeId: string) {
   const [row] = await db
-    .select({ place: places, destinationSlug: destinations.slug, destinationName: destinations.name, categorySlug: categories.slug, categoryName: categories.name })
+    .select({ place: places, destinationSlug: destinations.slug, destinationName: destinations.name, categorySlug: categories.slug, categoryName: categories.name, neighbourhoodName: neighbourhoods.name })
     .from(places)
     .innerJoin(destinations, eq(destinations.id, places.destinationId))
     .innerJoin(categories, eq(categories.id, places.categoryId))
+    .leftJoin(neighbourhoods, eq(neighbourhoods.id, places.neighbourhoodId))
     .where(eq(places.id, placeId))
     .limit(1);
   return row ?? null;
@@ -152,6 +156,8 @@ const system = { type: "system" as const };
 // ---------------------------------------------------------------- staff: create, revoke, list
 
 const createSchema = z.object({
+  /** "ask_first" (the place isn't public yet) or "published" (it's live already). */
+  kind: z.enum(INVITE_KINDS).default("ask_first"),
   photoIds: z.array(z.uuid()).max(MAX_PHOTOS, `Pick up to ${MAX_PHOTOS} photos.`).default([]),
   autoPublish: z.boolean().default(true),
   /** Site origin for the link, e.g. "https://wtggrlg.com". */
@@ -160,6 +166,7 @@ const createSchema = z.object({
 
 export type CreatedInvite = {
   id: string;
+  kind: InviteKind;
   /** The only time the raw link exists. Show it once; it can't be recovered. */
   link: string;
   tokenHint: string;
@@ -171,22 +178,34 @@ export type CreatedInvite = {
  * Staff ask the business for permission: a private preview link for one place, with the photos staff would
  * like to use. Any open invite for the place is revoked first (one active link per place).
  * Needs `place.edit` for the place's destination.
+ *
+ * The scenario must match the place as it is now:
+ * - "published" only for a live place (approved; not hidden, pending, rejected or merged). Its link never
+ *   publishes anything, so auto-publish is off.
+ * - "ask_first" only for a place that isn't live: its message promises "nothing's public yet".
  */
 export async function createInvite(staff: StaffActor, placeId: string, input: z.input<typeof createSchema>): Promise<CreatedInvite> {
   if (!z.uuid().safeParse(placeId).success) throw new InviteError("not_found", "Place not found.");
   const parsed = createSchema.safeParse(input);
   if (!parsed.success) throw new InviteError("invalid", parsed.error.issues[0]?.message ?? "Check the form.");
-  const { photoIds, autoPublish, baseUrl } = parsed.data;
+  const { kind, photoIds, baseUrl } = parsed.data;
+  const autoPublish = kind === "published" ? false : parsed.data.autoPublish;
   const wanted = [...new Set(photoIds)];
   const { token, hash, hint } = newToken();
   const expiresAt = new Date(Date.now() + INVITE_TTL_DAYS * DAY_MS);
 
-  const { id, placeName } = await db.transaction(async (tx) => {
+  const { id, placeName, area } = await db.transaction(async (tx) => {
     // Lock the place: two staff creating links at once can't both end up active.
     const [place] = await tx.select().from(places).where(eq(places.id, placeId)).for("update");
     if (!place) throw new InviteError("not_found", "Place not found.");
     if (!can(staff, "place.edit", { destinationId: place.destinationId })) throw new InviteError("forbidden", "You can't ask on behalf of this destination.");
     if (place.status === "merged" || place.status === "rejected") throw new InviteError("place_unavailable", `This place is ${place.status}; it can't be sent for approval.`);
+    if (kind === "published" && place.status !== "approved") {
+      throw new InviteError("place_unavailable", `This place isn't live (it's ${place.status}), so "Already published" doesn't fit. Use "Ask first".`);
+    }
+    if (kind === "ask_first" && place.status === "approved") {
+      throw new InviteError("place_unavailable", `This place is already live, so "Ask first" would promise nothing's public. Use "Already published".`);
+    }
 
     if (wanted.length) {
       const found = await tx
@@ -207,7 +226,7 @@ export async function createInvite(staff: StaffActor, placeId: string, input: z.
 
     const [created] = await tx
       .insert(businessInvites)
-      .values({ placeId, tokenHash: hash, tokenHint: hint, autoPublish, createdById: staff.id, expiresAt })
+      .values({ placeId, kind, tokenHash: hash, tokenHint: hint, autoPublish, createdById: staff.id, expiresAt })
       .returning({ id: businessInvites.id });
     if (wanted.length) await tx.insert(businessInvitePhotos).values(wanted.map((photoId) => ({ inviteId: created.id, photoId })));
     await writeAudit(tx, {
@@ -215,13 +234,16 @@ export async function createInvite(staff: StaffActor, placeId: string, input: z.
       action: "business_invite.create",
       entityType: "business_invite",
       entityId: created.id,
-      after: { placeId, photoIds: wanted, autoPublish, tokenHint: hint, expiresAt: expiresAt.toISOString(), replaced: revoked.map((r) => r.id) },
+      after: { placeId, kind, photoIds: wanted, autoPublish, tokenHint: hint, expiresAt: expiresAt.toISOString(), replaced: revoked.map((r) => r.id) },
     });
-    return { id: created.id, placeName: place.name };
+    const [destination] = await tx.select({ name: destinations.name }).from(destinations).where(eq(destinations.id, place.destinationId));
+    const [hood] = place.neighbourhoodId ? await tx.select({ name: neighbourhoods.name }).from(neighbourhoods).where(eq(neighbourhoods.id, place.neighbourhoodId)) : [];
+    // The neighbourhood ("Buting"), else the legacy area text, else the city.
+    return { id: created.id, placeName: place.name, area: hood?.name || place.area || destination?.name || "" };
   });
 
   const link = `${baseUrl.replace(/\/$/, "")}/preview/${token}`;
-  return { id, link, tokenHint: hint, expiresAt, messages: inviteMessages({ placeName, link, days: INVITE_TTL_DAYS }) };
+  return { id, kind, link, tokenHint: hint, expiresAt, messages: inviteMessages({ kind, placeName, link, days: INVITE_TTL_DAYS, area }) };
 }
 
 /** Withdraws an open link; the business then sees "this link was withdrawn". Needs `place.edit`. */
@@ -256,6 +278,7 @@ export type InvitePhoto = { photoId: string; decision: "pending" | "approved" | 
 
 export type InviteSummary = {
   id: string;
+  kind: InviteKind;
   status: InviteStatus;
   autoPublish: boolean;
   tokenHint: string;
@@ -305,6 +328,7 @@ export async function listInvitesForPlace(staff: StaffActor, placeId: string): P
   const byInvite = Map.groupBy(withUrls, (p) => p.inviteId);
   return rows.map(({ invite: r, createdByName }) => ({
     id: r.id,
+    kind: r.kind,
     status: effectiveStatus(r),
     autoPublish: r.autoPublish,
     tokenHint: r.tokenHint,
@@ -332,6 +356,7 @@ export type Preview =
   | { state: "revoked"; placeName: string }
   | {
       state: "answered";
+      kind: InviteKind;
       placeName: string;
       decision: Decision;
       respondedAt: Date | null;
@@ -342,6 +367,9 @@ export type Preview =
     }
   | {
       state: "open";
+      kind: InviteKind;
+      /** The public page ("/pasig/yohannes-cafe") while the place is live; null otherwise. */
+      liveUrl: string | null;
       expiresAt: Date;
       autoPublish: boolean;
       place: {
@@ -358,7 +386,7 @@ export type Preview =
         hours: string | null;
         tip: string | null;
         location: { lat: number; lng: number };
-        labels: { slug: string; label: string }[];
+        labels: { slug: string; label: string; icon: string | null }[];
         isHiddenGem: boolean;
       };
       /** Photos staff would like to use (the business picks which are OK). */
@@ -386,7 +414,7 @@ export async function getPreview(token: string): Promise<Preview> {
       .innerJoin(photos, eq(photos.id, businessInvitePhotos.photoId))
       .where(and(eq(businessInvitePhotos.inviteId, row.id), eq(businessInvitePhotos.decision, "approved"), eq(businessInvitePhotos.uploadedByBusiness, false), eq(photos.status, "approved")));
     const decision: Decision = status === "approved" ? "approve" : status === "changes_requested" ? "changes" : "decline";
-    return { state: "answered", placeName: found.place.name, decision, respondedAt: row.respondedAt, published: found.place.status === "approved", photosPublished: shown.length };
+    return { state: "answered", kind: row.kind, placeName: found.place.name, decision, respondedAt: row.respondedAt, published: found.place.status === "approved", photosPublished: shown.length };
   }
 
   const p = found.place;
@@ -398,7 +426,7 @@ export async function getPreview(token: string): Promise<Preview> {
       .where(and(eq(businessInvitePhotos.inviteId, row.id), ne(photos.status, "rejected")))
       .orderBy(desc(photos.isCover), asc(photos.sortOrder), asc(photos.createdAt)),
     db
-      .select({ slug: tags.slug, label: tags.label })
+      .select({ slug: tags.slug, label: tags.label, icon: tags.icon })
       .from(placeTags)
       .innerJoin(tags, eq(tags.id, placeTags.tagId))
       .innerJoin(tagGroups, eq(tagGroups.id, tags.groupId))
@@ -415,6 +443,8 @@ export async function getPreview(token: string): Promise<Preview> {
   const all = await Promise.all(photoRows.map(toPreview));
   return {
     state: "open",
+    kind: row.kind,
+    liveUrl: p.status === "approved" ? `/${found.destinationSlug}/${p.slug}` : null,
     expiresAt: row.expiresAt,
     autoPublish: row.autoPublish,
     place: {
@@ -423,7 +453,8 @@ export async function getPreview(token: string): Promise<Preview> {
       categorySlug: found.categorySlug,
       categoryName: found.categoryName,
       destinationName: found.destinationName,
-      area: p.area,
+      // "Buting" (the neighbourhood), else the legacy area text.
+      area: found.neighbourhoodName ?? p.area,
       address: p.address,
       description: p.description,
       phone: p.phone,
@@ -485,6 +516,13 @@ function diffChanges(place: typeof places.$inferSelect, changes: Partial<Record<
  *   published. Anything that can't be done automatically becomes "attention" for staff.
  * - changes: a pending `edit` submission (origin "business") goes to Review; nothing is applied.
  * - decline: the place stays (or is taken) off the public site, and staff are told.
+ * "Owner verified" follows the answer in the same transaction: approve by the owner or a manager sets it (pointing at this invite), decline
+ * clears it; "changes" leaves it as it was.
+ *
+ * On a "published" link (the place is live already) decline is "Take it down": in the same transaction the place is hidden
+ * (as the system, no staff needed), Owner verified is cleared and a "taken_down" to-do lands in Review; after the commit the
+ * public pages refresh and the SEO job drops it from pages and the sitemap and pings IndexNow. Sending it again is a no-op
+ * that returns the same answer.
  */
 export async function respond(token: string, input: RespondInput, ctx: RequestContext = {}): Promise<RespondResult> {
   if (!isTokenShaped(token)) throw new InviteError("not_found", "This link isn't valid.");
@@ -498,7 +536,11 @@ export async function respond(token: string, input: RespondInput, ctx: RequestCo
   if (!respondLimiter.allow(hashToken(token))) throw new InviteError("rate_limited", "Too many tries. Please wait a little and try again.");
 
   const recorded = await inOpenInvite(async (tx) => {
-    const row = await assertOpen(tx, await findByToken(tx, token, true));
+    const found = await findByToken(tx, token, true);
+    // "Take it down" twice (a double tap, a retry after a lost response): already done, nothing more to do.
+    if (found?.kind === "published" && found.status === "declined" && data.decision === "decline") return { repeat: true as const };
+    const row = await assertOpen(tx, found);
+    const takeDown = row.kind === "published" && data.decision === "decline";
     const [place] = await tx.select().from(places).where(eq(places.id, row.placeId));
     if (!place) throw new InviteError("not_found", "This link isn't valid.");
 
@@ -536,6 +578,8 @@ export async function respond(token: string, input: RespondInput, ctx: RequestCo
         responseNote: data.note || null,
         requestedChanges: data.decision === "changes" ? requested : null,
         submissionId,
+        // The Review to-do is part of the answer, so staff always see a take-down.
+        ...(takeDown ? { attention: ["taken_down"] } : {}),
       })
       .where(eq(businessInvites.id, row.id));
     if (approvedIds.length) {
@@ -552,17 +596,48 @@ export async function respond(token: string, input: RespondInput, ctx: RequestCo
       // Credit the business where nobody is credited yet (the public page shows "Photo: <credit>").
       await tx.update(photos).set({ credit: place.name, updatedAt: new Date() }).where(and(inArray(photos.id, approvedIds), eq(photos.credit, "")));
     }
+    let ownerVerifiedChanged = false;
+    if (data.decision === "approve" && canOwnerVerify(data.role)) {
+      await setOwnerVerified(tx, place.id, row.id, system);
+      ownerVerifiedChanged = true;
+    } else if (data.decision === "decline") {
+      ownerVerifiedChanged = await clearOwnerVerified(tx, place.id, system, takeDown ? "business_take_down" : "business_declined");
+    }
+    const hidden = takeDown ? await hidePlaceForBusiness(tx, place.id, "The business asked us to take it down") : null;
     // Who answered is kept on the invite row; the audit records the decision, not the contact details.
     await writeAudit(tx, {
       actor: system,
-      action: AUDIT_ACTION[data.decision],
+      action: takeDown ? "business_invite.take_down" : AUDIT_ACTION[data.decision],
       entityType: "business_invite",
       entityId: row.id,
       before: { status: row.status },
-      after: { status, responderRole: data.role, photosApproved: approvedIds, photosDeclined: declinedIds, requestedFields: Object.keys(requested), submissionId },
+      after: { status, kind: row.kind, responderRole: data.role, photosApproved: approvedIds, photosDeclined: declinedIds, requestedFields: Object.keys(requested), submissionId, placeHidden: hidden?.changed ?? false },
     });
-    return { invite: row, place, approvedIds, declinedIds };
+    return { repeat: false as const, invite: row, place, approvedIds, declinedIds, ownerVerifiedChanged, takeDown, hidden };
   });
+  if (recorded.repeat) return { decision: "decline", published: false, photosPublished: 0, staffReview: true };
+
+  // Taken down: caches, the sitemap and the SEO job catch up. The place is already hidden; a failure here is logged, not
+  // shown to the business (the nightly SEO run and the cache lifetime are the backstop).
+  if (recorded.hidden?.changed) {
+    try {
+      await afterPlaceHidden(recorded.place.id, recorded.hidden.slugs);
+    } catch (err) {
+      console.error("[invites] refresh after take-down failed, invite:", recorded.invite.id, err instanceof Error ? err.name : "error");
+    }
+  }
+  // The badge shows on the public page and cards.
+  if (recorded.ownerVerifiedChanged && recorded.place.status === "approved") {
+    try {
+      const [d] = await db.select({ slug: destinations.slug }).from(destinations).where(eq(destinations.id, recorded.place.destinationId));
+      revalidatePublicData(d ? [d.slug] : []);
+    } catch (err) {
+      console.error("[invites] revalidate failed, invite:", recorded.invite.id, err instanceof Error ? err.name : "error");
+    }
+  }
+
+  // Owner verified and photo permissions feed the SEO score and which photos SEO pages may use.
+  if (!recorded.hidden?.changed && (recorded.ownerVerifiedChanged || recorded.approvedIds.length)) await enqueueSeoRefresh({ placeIds: [recorded.place.id] });
 
   // Consequences, as the staff member who asked. Each failure becomes a to-do for staff instead of an error for the business:
   // the answer above is already recorded, so nothing here may throw. Unexpected errors (storage, database timeouts) are
@@ -635,7 +710,9 @@ export async function respond(token: string, input: RespondInput, ctx: RequestCo
     }
   }
 
-  if (data.decision === "decline") {
+  if (recorded.takeDown) {
+    attention.add("taken_down");
+  } else if (data.decision === "decline") {
     attention.add("declined");
     if (place.status === "approved") {
       try {
@@ -659,7 +736,7 @@ export async function respond(token: string, input: RespondInput, ctx: RequestCo
  * `guestId` is the browser's guest session (the same pipeline as visitor uploads). The photo lands pending,
  * credited to the business, with `business_consent` permission.
  */
-export async function requestBusinessPhotoUpload(token: string, input: Omit<PhotoUploadRequest, "placeId" | "credit" | "sourceUrl">, guestId: string, ctx: RequestContext = {}) {
+export async function requestBusinessPhotoUpload(token: string, input: Omit<PhotoUploadRequest, "placeId" | "credit" | "sourceUrl" | "source" | "checklistConfirmed">, guestId: string, ctx: RequestContext = {}) {
   checkIp(ctx);
   const row = await inOpenInvite(async (tx) => assertOpen(tx, await findByToken(tx, token)));
   if (!uploadLimiter.allow(row.tokenHash)) throw new InviteError("rate_limited", "That's a lot of photos for one day. Please try again tomorrow.");
@@ -672,7 +749,8 @@ export async function requestBusinessPhotoUpload(token: string, input: Omit<Phot
   try {
     await inOpenInvite(async (tx) => {
       await assertOpen(tx, await findByToken(tx, token, true));
-      await tx.update(photos).set({ credit: found.place.name }).where(eq(photos.id, result.photoId));
+      // Sent by the business itself: "Owner sent it", credited to the place.
+      await tx.update(photos).set({ credit: found.place.name, source: "owner_sent" }).where(eq(photos.id, result.photoId));
       await tx.insert(businessInvitePhotos).values({ inviteId: row.id, photoId: result.photoId, decision: "approved", uploadedByBusiness: true });
       await tx.insert(photoPermissions).values({ photoId: result.photoId, permission: "business_consent", inviteId: row.id });
       await writeAudit(tx, { actor: { type: "guest", id: guestId }, action: "business_invite.upload", entityType: "business_invite", entityId: row.id, after: { photoId: result.photoId } });

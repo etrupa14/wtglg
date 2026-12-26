@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useState } from "react";
+import { startPageTransition } from "@/components/PageTransition";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ChevronDown, ChevronUp, Copy, GripVertical, MapPinned, Plus, Route, Share2, Trash2, X } from "lucide-react";
@@ -22,6 +23,7 @@ import { distanceKm, formatDistance, routeUrls } from "@/lib/maps";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import { categoryName } from "@/lib/categories";
 import { SyncNote } from "../SyncNote";
+import { PoseLg, PoseWtg } from "@/components/brand/Poses";
 import "@/styles/plans.css";
 
 type Share = { url: string; synced: boolean; copied: boolean };
@@ -99,11 +101,15 @@ export function PlanDetail({ params }: { params: Promise<{ planId: string }> }) 
 
         {share && (
           <div className="share-panel" role="status">
-            <p>
-              {share.synced
-                ? `${share.copied ? "Link copied. " : ""}Anyone with this link can view the plan, including your notes, and save a copy. They can’t change yours.`
-                : "You’re offline, so this is the longer link (without notes). A short link appears here once you’re back online."}
-            </p>
+            <div className="brand-moment">
+              <PoseLg height={96} />
+              <p>
+                <strong>Let’s go.</strong>{" "}
+                {share.synced
+                  ? `${share.copied ? "Link copied. " : ""}Anyone with this link can view the plan, including your notes, and save a copy. They can’t change yours.`
+                  : "You’re offline, so this is the longer link (without notes). A short link appears here once you’re back online."}
+              </p>
+            </div>
             <label className="live" htmlFor="share-url">Share link</label>
             <input id="share-url" className="share-url" readOnly value={share.url} onFocus={(e) => e.currentTarget.select()} />
             {!share.copied && (
@@ -129,7 +135,7 @@ export function PlanDetail({ params }: { params: Promise<{ planId: string }> }) 
 
         {plan.items.length === 0 ? (
           <div className="empty" style={{ padding: "var(--space-6) 0" }}>
-            <MapPinned aria-hidden />
+            <PoseWtg height={96} />
             <h2 className="title-3">No stops yet</h2>
             <p className="body-sm">Browse places and tap “+” or “Add to plan” to build your route.</p>
             <Link href={plan.destinationSlug ? `/${plan.destinationSlug}` : "/"} className="btn btn-sm btn-primary">Browse places</Link>
@@ -250,6 +256,7 @@ export function PlanDetail({ params }: { params: Promise<{ planId: string }> }) 
           style={{ color: "var(--danger)" }}
           onClick={() => {
             deletePlan(plan.id);
+            startPageTransition("/plans");
             router.push("/plans");
           }}
         >

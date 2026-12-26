@@ -27,7 +27,15 @@ const coordinate = (label: string, limit: number) =>
 const fields = {
   categoryId: z.uuid("Choose a category."),
   name: z.string().trim().min(1, "Enter a name.").max(120, "Keep the name under 120 characters."),
+  /** Legacy free text, posted back unchanged by the editor (see NeighbourhoodPicker). */
   area: text("the area", 120),
+  /** "" = no neighbourhood; absent = leave as is. */
+  neighbourhoodId: z
+    .union([z.literal(""), z.uuid("Pick a neighbourhood from the list.")])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v || null)),
+  /** "Add a new neighbourhood" in the editor: created (or matched by name/alias) on save. */
+  newNeighbourhood: z.string().trim().max(60, "Keep the neighbourhood under 60 characters.").optional(),
   address: text("the address", 300),
   lat: coordinate("latitude", 90),
   lng: coordinate("longitude", 180),
@@ -44,6 +52,12 @@ const fields = {
     .optional()
     .transform((v) => (v === undefined ? undefined : v === "true")),
 };
+
+/** Edit only: "false" removes Owner verified (staff can't turn it on; only the business's approval does). */
+const ownerVerified = z
+  .literal("false", "Only the business can mark a place as owner verified.")
+  .optional()
+  .transform((v) => (v === undefined ? undefined : (false as const)));
 
 /** The tag chips post one hidden `tags` field: slugs joined by commas ("parking,small"). */
 export const MAX_TAGS = 20;
@@ -68,7 +82,7 @@ export const createFormSchema = z.object({
 });
 
 /** `tags` absent = leave the place's tags alone; present (even empty) = replace them. */
-export const editFormSchema = z.object({ id: z.uuid(), ...fields, tags: tagList.optional() });
+export const editFormSchema = z.object({ id: z.uuid(), ...fields, ownerVerified, tags: tagList.optional() });
 
 export const idSchema = z.uuid();
 

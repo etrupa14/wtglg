@@ -127,7 +127,8 @@ async function loadItems(planIds: string[]): Promise<Map<string, PlanItem[]>> {
 const toPlan = (row: typeof plans.$inferSelect & { destinationSlug: string | null }, items: PlanItem[]): Plan => ({
   id: row.id,
   name: row.name,
-  destinationSlug: row.destinationSlug ?? items[0]?.destinationSlug ?? "",
+  // "" = a list across cities ("My places"). Kept as "" so the browser keeps adding to the same list.
+  destinationSlug: row.destinationSlug ?? "",
   items,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),

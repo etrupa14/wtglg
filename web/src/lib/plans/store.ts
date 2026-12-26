@@ -17,9 +17,11 @@ import { useSyncExternalStore } from "react";
 import { syncPlansAction } from "@/app/plans/actions";
 import {
   EMPTY_STATE,
+  MY_PLACES,
   dedupeItems,
   findPlanWith,
   mergeServerPlans,
+  myPlacesPlan,
   parseState,
   reorder,
   sameItem,
@@ -198,11 +200,6 @@ export function useSyncStatus(): SyncStatus {
 // ---------------------------------------------------------------- actions
 
 const now = () => new Date().toISOString();
-const sortByRecent = (plans: Plan[]) => [...plans].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-
-export function planForDestination(plans: Plan[], destinationSlug: string): Plan | undefined {
-  return sortByRecent(plans).find((p) => p.destinationSlug === destinationSlug);
-}
 
 export function createPlan(name: string, destinationSlug: string, items: PlanItem[] = []): Plan {
   const plan: Plan = {
@@ -222,13 +219,13 @@ function patchPlan(id: string, fn: (p: Plan) => Plan) {
 }
 
 /**
- * Adds the place to the latest plan for its destination, creating "<Destination> trip" if there is none.
- * A place already in that plan isn't added twice; a legacy (`pl_*`) copy is upgraded to the database id.
- * Returns the plan as it is now (check `items` to see whether the place made it in; plans hold up to 50 stops).
+ * Saves the place to "My places", the one list across cities (created on first use). Plans made before (one per city)
+ * keep working and are never touched. A place already there isn't added twice; a legacy (`pl_*`) copy is upgraded to
+ * the database id. Returns the list as it is now (check `items` to see whether the place made it in; up to 50 stops).
  */
-export function addToPlan(item: PlanItem, destinationName: string): Plan {
-  const existing = planForDestination(read().plans, item.destinationSlug);
-  if (!existing) return createPlan(`${destinationName} trip`, item.destinationSlug, [item]);
+export function addToPlan(item: PlanItem): Plan {
+  const existing = myPlacesPlan(read().plans);
+  if (!existing) return createPlan(MY_PLACES, "", [item]);
   const at = existing.items.findIndex((i) => sameItem(i, item));
   if (at >= 0) {
     if (existing.items[at].placeId !== item.placeId) {
