@@ -10,8 +10,8 @@ const NEW = "new:";
 
 /**
  * The place's neighbourhood: what locals call that part of the city ("Buting"), not an address. A list of the
- * city's neighbourhoods, plus "Add new" for staff with neighbourhood.manage (the new name is created on save, or
- * matched to an existing one by name or alias). Well-known names not added yet are listed under "Suggestions" and work
+ * city's neighbourhoods, plus "Add new" (the new name is created on save, or matched to an existing one by name or
+ * alias; from a collaborator it is kept as text for the reviewer to add). Well-known names not added yet are listed under "Suggestions" and work
  * the same way: created on save. Without a city the list is disabled. Posts `neighbourhoodId` ("" = none) and `newNeighbourhood`.
  */
 export function NeighbourhoodPicker({
@@ -117,9 +117,9 @@ export function NeighbourhoodPicker({
           {adding
             ? match
               ? `Already listed as ${match.name}. We'll use that.`
-              : "Added to the city's neighbourhoods when you save."
+              : "Saved as this place's neighbourhood."
             : suggestion
-              ? `New here. ${suggestion} is added to the city's neighbourhoods when you save.`
+              ? `New here. ${suggestion} is saved as this place's neighbourhood.`
               : "What locals call this part of the city, like Buting or Kapitolyo. Not the street address."}
           {legacyArea && !picked && !suggestion && !adding && <> Saved before as “{legacyArea}”: pick or add it.</>}
         </p>

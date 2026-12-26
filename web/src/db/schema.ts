@@ -36,7 +36,7 @@ const point = (name: string) => geometry(name, { type: "point", mode: "xy", srid
 
 // ---------------------------------------------------------------- enums
 
-export const staffRole = pgEnum("staff_role", ["admin", "moderator"]);
+export const staffRole = pgEnum("staff_role", ["admin", "moderator", "collaborator"]);
 export const staffStatus = pgEnum("staff_status", ["invited", "active", "disabled"]);
 export const destinationKind = pgEnum("destination_kind", ["city", "municipality", "island", "area"]);
 export const islandGroup = pgEnum("island_group", ["Luzon", "Visayas", "Mindanao"]);
@@ -342,6 +342,10 @@ export const placeTags = pgTable(
 
 export const guests = pgTable("guests", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** What the visitor asked to be called when suggesting a place. Not unique, not verified, shown to reviewers only. */
+  nickname: text("nickname"),
+  /** Left voluntarily after a suggestion so the team can reply. Not verified; goes away with the guest. */
+  email: text("email"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
 });

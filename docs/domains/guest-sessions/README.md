@@ -10,7 +10,8 @@
 | _(no ticket)_ M5 | Read-only lookup for pages (`getGuestId`), never sets a cookie | ✅ Live |
 | _(no ticket)_ M5 | Trip plans synced to the server under the guest; share token as a recovery path | ✅ Live |
 | _(no ticket)_ M6 | Guest id on community submissions (5/day per guest, counted in the database) and photo uploads (10/hour per guest); audit actor `guest` | ✅ Live |
-| _(later)_ | Accounts claim guest plans; retention / purge of inactive guests | 📋 Planned |
+| _(no ticket)_ | `guests.nickname` and `guests.email` (`lib/guests/profile.ts`): optional, unverified, not a login, purged with the guest | ✅ Built 2026-12-27 |
+| _(later)_ | Verify the email and let an account claim the guest's plans and suggestions | 📋 Planned |
 
 ## Apps involved
 

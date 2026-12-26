@@ -3,7 +3,9 @@
 import { expandMapsLink } from "@/lib/maps-links";
 import { headers } from "next/headers";
 import { failed, type ActionState } from "@/app/admin/_lib/form";
-import { ensureGuestWithinLimit } from "@/lib/guests/session";
+import { emailSchema, nicknameSchema } from "@/lib/guests/fields";
+import { saveGuestEmail, saveGuestNickname } from "@/lib/guests/profile";
+import { ensureGuestWithinLimit, getGuestId } from "@/lib/guests/session";
 import { errorCode } from "@/lib/log";
 import { clientIp, createRateLimiter } from "@/lib/rate-limit";
 import { SubmissionRateLimitError, SubmissionValidationError, isRequestReason, submitEdit, submitNewPlace, submitReport, type Relationship, type ReportReason } from "@/lib/submissions";
@@ -57,6 +59,8 @@ async function locationOf(formData: FormData): Promise<string | { lat: number; l
 
 export async function suggestPlace(_prev: ActionState, formData: FormData): Promise<ActionState> {
   if (isBot(formData)) return THANKS;
+  const nickname = nicknameSchema.safeParse(text(formData, "nickname"));
+  if (!nickname.success) return failed("Fix the highlighted fields.", formData, { nickname: nickname.error.issues[0].message });
   try {
     const { guestId, ip } = await admit();
     await submitNewPlace(
@@ -73,6 +77,26 @@ export async function suggestPlace(_prev: ActionState, formData: FormData): Prom
       guestId,
       { ip },
     );
+    // The suggestion is saved: a failure here must not make them send it twice.
+    if (formData.has("nickname")) {
+      await saveGuestNickname(guestId, nickname.data).catch((err) => console.error("[suggest] nickname not saved:", errorCode(err)));
+    }
+    return THANKS;
+  } catch (err) {
+    return toState(err, formData);
+  }
+}
+
+/** Asked after a suggestion, never before. Only for someone who already has a guest id, so it can't create guests. */
+export async function leaveEmail(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  if (isBot(formData)) return THANKS;
+  const email = emailSchema.safeParse(text(formData, "email"));
+  if (!email.success) return failed("Check the email.", formData, { email: email.error.issues[0].message });
+  try {
+    if (!actionLimiter.allow(clientIp(await headers()))) throw new SubmissionRateLimitError();
+    const guestId = await getGuestId();
+    if (!guestId) return failed("We couldn't link that to your suggestion. Cookies may be off in this browser.", formData);
+    await saveGuestEmail(guestId, email.data);
     return THANKS;
   } catch (err) {
     return toState(err, formData);

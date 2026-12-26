@@ -13,6 +13,7 @@
 | Photos not ticked are declined; declined photos are never published (a public one goes back to pending) | `respond` |
 | Approved photos: `business_consent`, credit = place name when empty (public page shows "Photo: …") | `respond` |
 | Photos staff took from the business's socials or website (`photos.source` facebook/instagram/threads/website) become usable for search once approved here: the rule allows them only with `business_consent` (2026-12-26). Source and credit are left as staff set them | `respond`, `isSeoPermittedPhoto` |
+| Photos our team adds after an open link was made join it (processed, not rejected; a collaborator's only once approved). Photos left out when the link was made stay out. One that arrives while the page is open isn't in the answer and is left alone (2026-12-27) | `latePhotos`, `getPreview`, `respond` |
 | Business uploads get `source = owner_sent` ("Owner sent it") | `requestBusinessPhotoUpload` |
 | Auto-publish on: a pending place is published on approval. Off: it waits, with "ready to publish" in Review | `respond` |
 | Side effects run as the link's creator; if they lost permission (disabled, rescoped, deleted) the work becomes a to-do in Review | `respond`, `attention.ts` |

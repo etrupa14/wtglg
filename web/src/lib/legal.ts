@@ -6,8 +6,8 @@
  * pages is broken. Also fill in the operator's legal name and contact address (OPERATOR below).
  */
 export const LEGAL = {
-  lastUpdated: "2026-12-26",
-  lastUpdatedLabel: "26 December 2026",
+  lastUpdated: "2026-12-27",
+  lastUpdatedLabel: "27 December 2026",
   privacyEmail: "privacy@wtggrlg.com",
   contactEmail: "hello@wtggrlg.com",
   /** TODO(before launch): the operator's full legal name and a postal address in the Philippines. */

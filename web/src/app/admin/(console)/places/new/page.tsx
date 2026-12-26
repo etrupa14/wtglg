@@ -11,7 +11,7 @@ import "@/styles/place-form.css";
 export const metadata: Metadata = { title: "Add place" };
 
 export default async function NewPlacePage() {
-  const staff = await requireCanAnywhere("place.edit");
+  const staff = await requireCanAnywhere("place.contribute");
   // Cities come back in the order staff set (sort order).
   const [destinations, categories, tags] = await Promise.all([editableDestinations(staff), allCategories(), allTagGroups()]);
   const approvable = destinations.filter((d) => can(staff, "place.approve", { destinationId: d.id })).map((d) => d.id);

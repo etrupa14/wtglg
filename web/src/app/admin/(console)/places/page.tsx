@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ImageOff, Plus } from "lucide-react";
 import { requireCanAnywhere } from "@/lib/auth/session";
+import { canAnywhere } from "@/lib/permissions";
 import { PlacesFilters } from "./PlacesFilters";
 import { PAGE_SIZE, allCategories, destinationsWithPlaces, editableDestinations, listPlaceRows } from "./queries";
 import { listFilterSchema } from "./schemas";
@@ -12,7 +13,8 @@ import "@/styles/admin-places.css";
 export const metadata: Metadata = { title: "Places" };
 
 export default async function PlacesPage({ searchParams }: PageProps<"/admin/places">) {
-  const staff = await requireCanAnywhere("place.edit");
+  const staff = await requireCanAnywhere("place.contribute");
+  const editor = canAnywhere(staff, "place.edit");
   const params = await searchParams;
   const filters = listFilterSchema.parse({
     q: first(params.q),
@@ -22,7 +24,7 @@ export default async function PlacesPage({ searchParams }: PageProps<"/admin/pla
     page: first(params.page),
   });
   const [destinations, categories] = await Promise.all([editableDestinations(staff), allCategories()]);
-  const { rows, total } = await listPlaceRows(filters, destinations.map((d) => d.id));
+  const { rows, total } = await listPlaceRows(filters, destinations.map((d) => d.id), staff);
   // The city filter only earns its place once places exist in more than one city.
   const withPlaces = new Set(await destinationsWithPlaces(destinations.map((d) => d.id)));
   const cities = withPlaces.size > 1 ? destinations.filter((d) => withPlaces.has(d.id)) : [];
@@ -40,7 +42,7 @@ export default async function PlacesPage({ searchParams }: PageProps<"/admin/pla
   return (
     <>
       <div className="admin-head">
-        <h1 className="admin-h1">Places</h1>
+        <h1 className="admin-h1">{editor ? "Places" : "Your places"}</h1>
         <Link href="/admin/places/new" className="btn btn-primary"><Plus aria-hidden /> Add place</Link>
       </div>
 
@@ -72,7 +74,7 @@ export default async function PlacesPage({ searchParams }: PageProps<"/admin/pla
                   <span className="as-row-name">{p.name}</span>
                   <span className="as-row-meta">{p.destinationName}</span>
                 </span>
-                <ScoreChip score={p.seoScore} />
+                {editor && <ScoreChip score={p.seoScore} />}
                 <StatusBadge status={p.status} />
               </Link>
             </li>

@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
-import { categories, destinations, photos, placeIdentifiers, places, sourceImports, submissions } from "@/db/schema";
+import { categories, destinations, guests, photos, placeIdentifiers, places, sourceImports, submissions } from "@/db/schema";
 import { db } from "@/db";
 import { writeAudit } from "../audit";
 import { extractIdentifiers } from "../identity";
@@ -57,6 +57,8 @@ export type QueueItem = {
   place: { id: string; name: string; slug: string; status: string } | null;
   /** Imports only: the public post staff read. Staff-only; never render it outside /admin. */
   source: { platform: (typeof sourceImports.$inferSelect)["platform"]; url: string } | null;
+  /** What the visitor told us about themselves, if anything. Unverified and staff-only. */
+  guest: { nickname: string | null; email: string | null } | null;
 };
 
 export type QueueFilters = {
@@ -88,6 +90,8 @@ const itemColumns = {
   placeStatus: places.status,
   sourcePlatform: sourceImports.platform,
   sourceUrl: sourceImports.url,
+  guestNickname: guests.nickname,
+  guestEmail: guests.email,
 };
 
 function baseQuery() {
@@ -96,7 +100,8 @@ function baseQuery() {
     .from(submissions)
     .leftJoin(places, eq(places.id, submissions.placeId))
     .leftJoin(destinations, eq(destinations.id, destinationExpr))
-    .leftJoin(sourceImports, eq(sourceImports.id, submissions.sourceImportId));
+    .leftJoin(sourceImports, eq(sourceImports.id, submissions.sourceImportId))
+    .leftJoin(guests, eq(guests.id, submissions.guestId));
 }
 
 type ItemRow = Awaited<ReturnType<typeof baseQuery>>[number];
@@ -108,6 +113,7 @@ function toItem(r: ItemRow): QueueItem {
     destinationId: r.destinationId, destinationName: r.destinationName, destinationSlug: r.destinationSlug,
     place: r.placeId ? { id: r.placeId, name: r.placeName!, slug: r.placeSlug!, status: r.placeStatus! } : null,
     source: r.sourcePlatform && r.sourceUrl ? { platform: r.sourcePlatform, url: r.sourceUrl } : null,
+    guest: r.guestNickname || r.guestEmail ? { nickname: r.guestNickname, email: r.guestEmail } : null,
   };
 }
 

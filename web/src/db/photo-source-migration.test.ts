@@ -32,7 +32,7 @@ describe("migration 0015: photo source", () => {
   it("is in the journal, after 0014", () => {
     const journal = JSON.parse(readFileSync(new URL("../../drizzle/meta/_journal.json", import.meta.url), "utf8")) as { entries: { idx: number; tag: string }[] };
     expect(journal.entries.find((e) => e.tag === "0015_photo_source")?.idx).toBe(15);
-    expect(journal.entries.at(-1)?.tag).toBe("0015_photo_source");
+    expect(journal.entries.find((e) => e.tag === "0014_invite_kind")?.idx).toBe(14);
   });
 
   it("the enum matches the app's list", () => {

@@ -15,7 +15,7 @@ import {
   type IdentifierFields,
 } from "../identity";
 import { resolvePlaceNeighbourhood } from "../neighbourhoods/service";
-import { can, type Action, type StaffActor } from "../permissions";
+import { can, canEditPlace, type Action, type StaffActor } from "../permissions";
 import { enqueueSeoRefresh } from "../seo/queue";
 import { citySlugTaken } from "../slugs";
 import { db, type CreateActor, type Executor, type Tx } from "./db";
@@ -187,7 +187,7 @@ export async function createPlace(input: CreatePlaceInput, actor: CreateActor): 
   if (actor.type !== "staff" && authorVerified) throw new PlaceValidationError("Only staff can mark a place as author verified");
   const approve = actor.type === "staff" && Boolean(actor.approve);
   if (actor.type === "staff") {
-    authorize(actor.staff, "place.edit", data.destinationId);
+    authorize(actor.staff, "place.contribute", data.destinationId);
     if (approve || authorVerified) authorize(actor.staff, "place.approve", data.destinationId);
   }
   const auditActor = actor.type === "staff" ? staffAudit(actor.staff) : actor;
@@ -263,7 +263,8 @@ export async function updatePlace(id: string, patch: UpdatePlacePatch, staff: St
 
   const { place, slugs, visible } = await db.transaction(async (tx) => {
     const before = await lockPlace(tx, id);
-    authorize(staff, "place.edit", before.destinationId);
+    // Checked on the locked row, so a collaborator can't save over a place that was published a moment ago.
+    if (!canEditPlace(staff, before)) throw new PlacePermissionError("place.edit", before.destinationId);
     if (before.status === "merged") throw new InvalidPlaceStateError(`Place ${id} was merged into ${before.mergedIntoId}; edit the survivor`);
     const [destination] = await tx.select().from(destinations).where(eq(destinations.id, before.destinationId));
 

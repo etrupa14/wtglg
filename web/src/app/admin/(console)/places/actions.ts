@@ -2,17 +2,17 @@
 
 import { expandLocationField } from "@/lib/maps-links";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { and, desc, eq, ilike, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { destinations, places } from "@/db/schema";
 import { requireCan, requireCanAnywhere, requireStaff } from "@/lib/auth/session";
-import { can, canAnywhere } from "@/lib/permissions";
+import { can, canAnywhere, canEditPlace, canViewPlace } from "@/lib/permissions";
 import { errorCode } from "@/lib/log";
 import { recordPlaceSource } from "@/lib/imports";
 import { adminPlacePath } from "@/lib/places/admin-path";
-import { NeighbourhoodError, createNeighbourhood } from "@/lib/neighbourhoods";
+import { NeighbourhoodError, createNeighbourhood, findNeighbourhoodByText } from "@/lib/neighbourhoods";
 import type { Staff } from "@/lib/auth/session";
 import {
   DuplicateIdentifierError,
@@ -82,21 +82,26 @@ function refreshAdmin(placeId?: string) {
 
 /**
  * The editor's neighbourhood: "Add a new neighbourhood" text is created in the city (or matched to an existing one by
- * name or alias) and becomes the id. Needs neighbourhood.manage there; the service checks.
+ * name or alias) and becomes the id. Without neighbourhood.manage the name is kept as the place's area text instead
+ * (unless it matches a neighbourhood the city already has); whoever reviews the place can add it.
  */
 async function pickNeighbourhood(
   fields: { neighbourhoodId?: string | null; newNeighbourhood?: string },
   destinationId: string,
   staff: Staff,
-): Promise<string | null | undefined> {
+): Promise<{ neighbourhoodId?: string | null; area?: string }> {
   const text = fields.newNeighbourhood?.trim();
-  if (!text) return fields.neighbourhoodId;
+  if (!text) return { neighbourhoodId: fields.neighbourhoodId };
+  if (!can(staff, "neighbourhood.manage", { destinationId })) {
+    const known = await findNeighbourhoodByText(db, destinationId, text);
+    return known ? { neighbourhoodId: known.id } : { neighbourhoodId: null, area: text };
+  }
   const row = await createNeighbourhood({ destinationId, name: text }, staff);
-  return row.id;
+  return { neighbourhoodId: row.id };
 }
 
 async function placeScope(id: string) {
-  const [row] = await db.select({ destinationId: places.destinationId }).from(places).where(eq(places.id, id)).limit(1);
+  const [row] = await db.select({ destinationId: places.destinationId, status: places.status, createdById: places.createdById }).from(places).where(eq(places.id, id)).limit(1);
   return row ?? null;
 }
 
@@ -116,7 +121,7 @@ export async function createPlaceAction(_prev: ActionState, formData: FormData):
     facebook = page.pageUrl;
   }
   // Authorise against the destination being written to (the service checks again).
-  await requireCan("place.edit", { destinationId: fields.destinationId });
+  await requireCan("place.contribute", { destinationId: fields.destinationId });
   if (intent === "approve") await requireCan("place.approve", { destinationId: fields.destinationId });
   if (fields.authorVerified && !can(staff, "place.approve", { destinationId: fields.destinationId })) {
     return failed("Only staff who can publish here can mark a place as author verified.", formData, { authorVerified: "You can't verify places in this city." });
@@ -125,9 +130,9 @@ export async function createPlaceAction(_prev: ActionState, formData: FormData):
   let id: string;
   try {
     const { newNeighbourhood, ...rest } = fields;
-    const neighbourhoodId = await pickNeighbourhood({ neighbourhoodId: rest.neighbourhoodId, newNeighbourhood }, rest.destinationId, staff);
+    const hood = await pickNeighbourhood({ neighbourhoodId: rest.neighbourhoodId, newNeighbourhood }, rest.destinationId, staff);
     const created = await createPlace(
-      { ...rest, neighbourhoodId, tagSlugs: tags, identifierFields: { facebook, instagram, threads, googlePlaceId } },
+      { ...rest, ...hood, tagSlugs: tags, identifierFields: { facebook, instagram, threads, googlePlaceId } },
       { type: "staff", staff, approve: intent === "approve" },
     );
     id = created.id;
@@ -168,7 +173,7 @@ export type DuplicateCheck = { ok: true; matches: DuplicateCandidate[] } | { ok:
 
 /** Called (debounced) while the form is being filled in. Read-only; names of existing places only. */
 export async function checkDuplicates(query: DuplicateQuery): Promise<DuplicateCheck> {
-  const staff = await requireCanAnywhere("place.edit");
+  const staff = await requireCanAnywhere("place.contribute");
   const parsed = duplicateQuerySchema.safeParse(query);
   if (!parsed.success) return { ok: false };
   const { facebook, instagram, threads, googlePlaceId, phone, website, excludePlaceId, ...rest } = parsed.data;
@@ -206,7 +211,9 @@ export async function updatePlaceAction(_prev: ActionState, formData: FormData):
   const patch = { ...fields, tagSlugs: tags };
   const scope = await placeScope(id);
   if (!scope) return failed("That place no longer exists.", formData);
-  await requireCan("place.edit", { destinationId: scope.destinationId });
+  if (!canViewPlace(staff, scope)) notFound();
+  // A collaborator's own place, reviewed while they had it open.
+  if (!canEditPlace(staff, scope)) return failed("This place has been reviewed, so you can't change it here anymore. Tell an admin what needs fixing.", formData);
   // Staff without place.approve don't get the field; a forged one is ignored unless allowed (the service checks a real change too).
   if (patch.authorVerified !== undefined && !can(staff, "place.approve", { destinationId: scope.destinationId })) delete patch.authorVerified;
   // Removing Owner verified also needs place.approve (the service refuses it otherwise).
@@ -215,7 +222,7 @@ export async function updatePlaceAction(_prev: ActionState, formData: FormData):
   }
 
   try {
-    patch.neighbourhoodId = await pickNeighbourhood({ neighbourhoodId: patch.neighbourhoodId, newNeighbourhood }, scope.destinationId, staff);
+    Object.assign(patch, await pickNeighbourhood({ neighbourhoodId: patch.neighbourhoodId, newNeighbourhood }, scope.destinationId, staff));
     await updatePlace(id, patch, staff);
   } catch (err) {
     const known = domainFailure(err, formData);

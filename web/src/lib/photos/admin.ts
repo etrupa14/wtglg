@@ -7,7 +7,7 @@ import { writeAudit } from "@/lib/audit";
 import { revalidatePublicData } from "@/lib/data";
 import { enqueueSeoRefresh } from "@/lib/seo/queue";
 import { enqueuePhotoProcessing } from "@/lib/jobs";
-import { can, canAnywhere, type StaffActor } from "@/lib/permissions";
+import { can, canAnywhere, canEditPlace, type PlaceAccess, type StaffActor } from "@/lib/permissions";
 import { createDownloadUrl, headObject, isAllowedImageType } from "@/lib/storage";
 import { PhotoIntakeError } from "./intake";
 import { PHOTO_SOURCES, autoCredit, creditFor, needsChecklist, type PhotoSource } from "./source";
@@ -172,7 +172,7 @@ export type PhotoDetails = z.input<typeof detailsSchema>;
 
 async function loadPhotoWithPlace(photoId: string) {
   const [row] = await db
-    .select({ photo: photos, placeName: places.name, destinationId: places.destinationId, destinationSlug: destinations.slug })
+    .select({ photo: photos, placeName: places.name, destinationId: places.destinationId, placeStatus: places.status, placeCreatedById: places.createdById, destinationSlug: destinations.slug })
     .from(photos)
     .innerJoin(places, eq(photos.placeId, places.id))
     .innerJoin(destinations, eq(places.destinationId, destinations.id))
@@ -194,15 +194,15 @@ export async function destinationIdOfPhoto(photoId: string): Promise<string | nu
   return row?.destinationId ?? null;
 }
 
-/** Destination of a place, for permission checks; null when it doesn't exist. */
-export async function destinationIdOfPlace(placeId: string): Promise<string | null> {
-  const [row] = await db.select({ destinationId: places.destinationId }).from(places).where(eq(places.id, placeId)).limit(1);
-  return row?.destinationId ?? null;
+/** What permission checks need to know about a place; null when it doesn't exist. */
+export async function placeAccess(placeId: string): Promise<PlaceAccess | null> {
+  const [row] = await db.select({ destinationId: places.destinationId, status: places.status, createdById: places.createdById }).from(places).where(eq(places.id, placeId)).limit(1);
+  return row ?? null;
 }
 
 /**
  * Edit caption, credit, source link and where the photo came from. Needs place.edit or photo.approve for the photo's
- * destination. Switching to a social or website source needs the checklist tick (`checklist_required`). An empty
+ * destination, or that it is a collaborator's own photo still waiting on their own draft. Switching to a social or website source needs the checklist tick (`checklist_required`). An empty
  * credit, or the old automatic credit after a source change, becomes the new source's automatic credit
  * ("Yohannes Cafe on Instagram"). A source change is audited on its own (`photo.update_source`) and, like every edit,
  * queues the SEO refresh (the photo rule depends on it).
@@ -210,8 +210,10 @@ export async function destinationIdOfPlace(placeId: string): Promise<string | nu
 export async function updatePhotoDetails(photoId: string, input: PhotoDetails, actor: StaffActor) {
   const parsed = detailsSchema.safeParse(input);
   if (!parsed.success) throw new PhotoIntakeError("invalid", z.prettifyError(parsed.error));
-  const { photo, placeName, destinationId, destinationSlug } = await loadPhotoWithPlace(photoId);
-  if (!can(actor, "place.edit", { destinationId }) && !can(actor, "photo.approve", { destinationId })) {
+  const { photo, placeName, destinationId, destinationSlug, placeStatus, placeCreatedById } = await loadPhotoWithPlace(photoId);
+  // A collaborator: their own waiting photo, on their own waiting place.
+  const ownWaiting = photo.status === "pending" && photo.submittedByStaffId === actor.id && canEditPlace(actor, { destinationId, status: placeStatus, createdById: placeCreatedById });
+  if (!can(actor, "place.edit", { destinationId }) && !can(actor, "photo.approve", { destinationId }) && !ownWaiting) {
     throw new PhotoIntakeError("forbidden", "You can't edit photos for this destination.");
   }
   const { caption, credit, sourceUrl, source: rawSource, checklistConfirmed } = parsed.data;
