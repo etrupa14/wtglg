@@ -8,7 +8,7 @@ const esc = (s: string) =>
 export function signInEmail(opts: { to: string; name: string; url: string; invited: boolean; minutes: number }): Mail {
   const subject = opts.invited ? "You're invited to the wtggrlg team" : "Your wtggrlg sign-in link";
   const lead = opts.invited
-    ? "You've been invited to help review places on wtggrlg. Use the button to sign in; it also activates your account."
+    ? "You've been invited to help add good places to wtggrlg. Use the button to sign in; it also activates your account."
     : "Use the button below to sign in to wtggrlg.";
   const expiry = `This link works once and expires in ${opts.minutes} minutes. If it has expired, ask for a new one on the sign-in page.`;
   const ignore = opts.invited ? "" : "If you didn't ask for this, you can ignore this email.";

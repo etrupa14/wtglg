@@ -4,7 +4,8 @@ import { db } from "@/db";
 import { user } from "@/db/schema";
 import { requireCan } from "@/lib/auth/session";
 import { ActionForm, SelectField, SubmitButton, TextField } from "../../_components/ActionForm";
-import { invite, updateRole, updateStatus } from "./actions";
+import { listSuggesters } from "@/lib/guests/suggesters";
+import { invite, inviteSuggester, updateRole, updateStatus } from "./actions";
 
 export const metadata: Metadata = { title: "Staff" };
 
@@ -16,7 +17,7 @@ const ROLE_OPTIONS = [
 
 export default async function StaffPage() {
   const me = await requireCan("staff.manage");
-  const staff = await db.select().from(user).orderBy(asc(user.createdAt));
+  const [staff, suggesters] = await Promise.all([db.select().from(user).orderBy(asc(user.createdAt)), listSuggesters()]);
 
   return (
     <>
@@ -36,6 +37,28 @@ export default async function StaffPage() {
           <div className="admin-actions"><SubmitButton>Send invite</SubmitButton></div>
         </ActionForm>
       </section>
+
+      {suggesters.length > 0 && (
+        <section className="admin-card" aria-labelledby="suggesters-h">
+          <h2 className="admin-h2" id="suggesters-h">People who suggest places</h2>
+          <p className="help">They sent places and left an email. Like what they send? Invite them as a collaborator. The email isn&apos;t verified until they sign in.</p>
+          <ul className="as-list">
+            {suggesters.map((s) => (
+              <li key={s.email} className="staff-suggester">
+                <span className="as-place-text">
+                  <span className="as-row-name">{s.nickname ?? "No nickname"}</span>
+                  <span className="as-row-meta">{s.email} · {s.suggested} suggested, {s.approved} approved</span>
+                </span>
+                <ActionForm action={inviteSuggester} className="admin-inline-form">
+                  <input type="hidden" name="email" value={s.email} />
+                  <input type="hidden" name="name" value={s.nickname ?? ""} />
+                  <SubmitButton className="btn btn-secondary btn-sm">Invite as collaborator</SubmitButton>
+                </ActionForm>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="admin-table-wrap">
         <table className="admin-table">

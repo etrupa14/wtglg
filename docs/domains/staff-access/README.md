@@ -12,6 +12,8 @@
 | _(no ticket)_ | Sign-in hardening: per-IP and per-email rate limits, disabled unused better-auth endpoints, hashed link tokens, production auth-config fail-fast, last-active-admin protection, `can()` fails closed for scoped moderators | ✅ Live (tested) |
 | _(no ticket)_ | better-auth rate limits on the raw auth API: `/sign-in/magic-link` 5 per 10 min, `/magic-link/verify` 20 per 10 min, per IP, production only | ✅ Live |
 | _(no ticket)_ | Permission checks inside the domain services (places, photos, submissions take a `StaffActor` and call `can()`) | ✅ Live (tested) |
+| _(no ticket)_ | "Continue with Google" (`lib/auth/google.ts`): signs in people who already have a staff row, matched on an email Google verified; never creates one, keeps no Google tokens | ✅ Built 2026-12-27, needs keys |
+| _(no ticket)_ | Invite from suggestions: Staff → "People who suggest places", or the button on a suggestion (admins only). Links the guests with that email (`guests.staff_id`) and makes their approved suggestions their places (`lib/guests/suggesters.ts`) | ✅ Built 2026-12-27 |
 | _(no ticket)_ | Shared (multi-instance) sign-in rate limit | ❌ Not implemented |
 
 ## Apps involved

@@ -15,7 +15,7 @@ export function LeaveEmail({ known }: { known: boolean }) {
   if (state.ok) {
     return (
       <p className="help fm-inline" role="status">
-        <Check aria-hidden /> Got it. We&apos;ll only write if we have a question about what you sent.
+        <Check aria-hidden /> Got it. We&apos;ll only write about what you sent, or to ask you to join us.
       </p>
     );
   }
@@ -23,7 +23,7 @@ export function LeaveEmail({ known }: { known: boolean }) {
   return (
     <form action={action} className="fm-email" noValidate>
       <label className="fm-label" htmlFor="fm-email">
-        Want us to be able to reach you?
+        Want to help out more? Leave your email
         <span className="fm-optional">Optional</span>
       </label>
       <div className="fm-email-row">
@@ -44,7 +44,7 @@ export function LeaveEmail({ known }: { known: boolean }) {
       {error ? (
         <p className="error" id="fm-email-note" role="alert"><AlertCircle aria-hidden /> {error}</p>
       ) : (
-        <p className="help" id="fm-email-note">Only for questions about your suggestions. No newsletters. <Link href="/privacy">Privacy policy</Link></p>
+        <p className="help" id="fm-email-note">If we like what you send, we may invite you to add places with us. No newsletters. <Link href="/privacy">Privacy policy</Link></p>
       )}
     </form>
   );

@@ -42,6 +42,7 @@ body:has(.admin-root) .sample-note { display: none; }
 .badge-invited { background: var(--warning-tint); color: var(--warning); }
 .badge-disabled { background: var(--danger-tint); color: var(--danger); }
 .badge-admin { background: var(--ink); color: var(--ink-inverse); }
+.staff-suggester { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; overflow-wrap: anywhere; }
 .badge-collaborator { background: var(--blue-tint); color: var(--blue); }
 .badge-moderator { background: var(--violet-tint); color: var(--violet); }
 

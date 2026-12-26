@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { categories, destinations, guests, photos, placeIdentifiers, places, sourceImports, submissions } from "@/db/schema";
 import { db } from "@/db";
 import { writeAudit } from "../audit";
+import { creditSuggester } from "../guests/suggesters";
 import { extractIdentifiers } from "../identity";
 import { PlacePermissionError, clearOwnerVerified, createPlace, hidePlace, updatePlace, type UpdatePlacePatch } from "../places";
 import { revalidatePublicData } from "../data";
@@ -359,6 +360,7 @@ export async function approveSubmission(id: string, staff: StaffActor, overrides
         createPlace({ ...input, identifiers: extractIdentifiers((p.links ?? []).join("\n")) } as Parameters<typeof createPlace>[0], { type: "staff", staff, approve: true }),
       );
       await decide(tx, row, staff, "approved", { placeId: created.id });
+      await creditSuggester(tx, row.guestId, created.id);
       return { placeId: created.id };
     }
 

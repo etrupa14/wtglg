@@ -11,19 +11,23 @@ import { resolveSignInTarget } from "./access";
 import { mustAwaitDelivery } from "./delivery";
 import { signInEmail } from "./emails";
 import { assertAuthConfig } from "./config";
+import { googleConfig } from "./google";
 import { errorCode } from "@/lib/log";
 
 const LINK_MINUTES = 15;
+const google = googleConfig();
 
 // Production refuses to boot with a weak secret or a non-https URL (a no-op in dev, tests and `next build`).
 assertAuthConfig();
 
-/** better-auth endpoints this app does not use: staff sign in with magic links only. */
+/**
+ * better-auth endpoints this app does not use over HTTP. Google sign-in starts from our own server action
+ * (`auth.api.signInSocial`), so "/sign-in/social" stays closed; only Google's return to /callback/google is open.
+ */
 const UNUSED_ENDPOINTS = [
   "/sign-up/email",
   "/sign-in/email",
   "/sign-in/social",
-  "/callback/:id",
   "/request-password-reset",
   "/reset-password",
   "/reset-password/:token",
@@ -49,7 +53,8 @@ const UNUSED_ENDPOINTS = [
 ];
 
 /**
- * Staff sign-in: magic link only, no passwords, no public sign-up.
+ * Staff sign-in: a magic link or Google, no passwords, no public sign-up. Google only proves which email someone owns:
+ * it signs in a staff row that already exists (an invite or the bootstrap admin) and never creates one.
  *
  * The magic-link endpoint answers `{ status: true }` for any address. Whether a link is actually
  * emailed is decided in `sendMagicLink` by the access rule, so the response never reveals who is staff.
@@ -59,7 +64,14 @@ export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
   database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification } }),
   emailAndPassword: { enabled: false },
-  // Kept: /sign-in/magic-link, /magic-link/verify, /get-session, /sign-out (and /ok, /error).
+  ...(google ? { socialProviders: { google: { ...google, disableSignUp: true, prompt: "select_account" as const } } } : {}),
+  account: {
+    // Google must vouch for the email (it isn't in trustedProviders). Our side of the row needs no proof of its own:
+    // only an admin can create one, there are no passwords, and an invited person has never signed in before.
+    accountLinking: { enabled: true, requireLocalEmailVerified: false },
+    updateAccountOnSignIn: false,
+  },
+  // Kept: /callback/google, /sign-in/magic-link, /magic-link/verify, /get-session, /sign-out (and /ok, /error).
   disabledPaths: UNUSED_ENDPOINTS,
   // Direct calls to the auth API (not via our sign-in form, which has its own per-IP/per-email
   // limits) are limited per client IP. On by default in production only; the IP is the first
@@ -70,6 +82,7 @@ export const auth = betterAuth({
     customRules: {
       "/sign-in/magic-link": { window: 600, max: 5 },
       "/magic-link/verify": { window: 600, max: 20 },
+      "/callback/google": { window: 600, max: 20 },
     },
   },
   plugins: [
@@ -90,6 +103,14 @@ export const auth = betterAuth({
     nextCookies(), // keep last: lets server actions set/clear the session cookie
   ],
   databaseHooks: {
+    account: {
+      create: {
+        // We never call Google on anyone's behalf, so its tokens are not kept.
+        async before(newAccount) {
+          return { data: { ...newAccount, accessToken: null, refreshToken: null, idToken: null } };
+        },
+      },
+    },
     session: {
       create: {
         // Disabled (or removed) staff cannot get a session even with a valid link.

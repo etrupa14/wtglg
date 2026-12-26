@@ -4,6 +4,9 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, Copy, ExternalLink } from "lucide-react";
 import { requireCanAnywhere } from "@/lib/auth/session";
 import { can } from "@/lib/permissions";
+import { isOnTeam } from "@/lib/guests/suggesters";
+import { ActionForm, SubmitButton } from "../../../_components/ActionForm";
+import { inviteSuggester } from "../../staff/actions";
 import {
   SubmissionForbiddenError,
   SubmissionNotFoundError,
@@ -36,6 +39,7 @@ export default async function SubmissionPage({ params }: PageProps<"/admin/queue
   const { item, candidates, place, categories, photos } = detail;
   const kind = item.kind as QueueKind;
   const pending = item.status === "pending";
+  const canInvite = kind === "new_place" && !!item.guest?.email && can(staff, "staff.manage") && !(await isOnTeam(item.guest.email));
   const categoryOptions = categories.map((c) => ({ value: c.id, label: c.name }));
 
   return (
@@ -53,8 +57,15 @@ export default async function SubmissionPage({ params }: PageProps<"/admin/queue
       </p>
       {item.guest?.email && (
         <p className="help">
-          They left an email: <a className="admin-link" href={`mailto:${item.guest.email}`}>{item.guest.email}</a>. Not verified, and only for replying about what they sent.
+          They left an email: <a className="admin-link" href={`mailto:${item.guest.email}`}>{item.guest.email}</a>. Not verified. Use it only to ask about what they sent or to invite them.
         </p>
+      )}
+      {canInvite && (
+        <ActionForm action={inviteSuggester} className="admin-inline-form">
+          <input type="hidden" name="email" value={item.guest!.email!} />
+          <input type="hidden" name="name" value={item.guest!.nickname ?? ""} />
+          <SubmitButton className="btn btn-secondary btn-sm">Invite as collaborator</SubmitButton>
+        </ActionForm>
       )}
 
       {item.source && (
