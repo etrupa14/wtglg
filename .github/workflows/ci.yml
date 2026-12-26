@@ -74,10 +74,11 @@ jobs:
       # Integration tests need the tables, so migrate first.
       - name: Apply migrations
         run: npm run db:migrate
-      - run: npm test
-      # Reference data, then the sample places (this DB is disposable; never run the sample seed in production).
+      # Reference data before the tests: some need the seeded tags and categories, as every real database has.
       - name: Seed reference data
         run: npm run db:seed
+      - run: npm test
+      # Sample places for the build and e2e (this DB is disposable; never run the sample seed in production).
       - name: Seed sample data
         run: npm run db:seed:sample
       - run: npm run build
