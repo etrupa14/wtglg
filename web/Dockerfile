@@ -11,7 +11,9 @@ WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN npm run build
+# Static pages, robots.txt and the first sitemap get their absolute URLs here, at build time (the server's .env is too late).
+ARG APP_URL=https://wtggrlg.com
+RUN APP_URL=$APP_URL npm run build
 
 # One-off runner for migrations and the reference seed (no sample data):
 #   docker compose run --rm migrate                                  (migrations, default)

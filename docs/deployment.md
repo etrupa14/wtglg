@@ -156,6 +156,30 @@ What the repo and infrastructure already do:
 - Workflow runs from outside contributors' pull requests need approval (Settings → Actions). Outside contributions are
   not accepted: such pull requests are closed, not merged.
 
+## Bots and cost
+
+What can cost money, and what caps it:
+
+| Risk | Protection |
+|---|---|
+| Hammering the site (server load; Lightsail transfer beyond 3 TB is billed per GB) | `web/src/proxy.ts` counts every request per address, files included: 1,200 a minute and 40,000 a day, then 429 (`web/src/lib/traffic-limit.ts`). In memory, so it resets on restart |
+| Faking the visitor address to dodge limits | Caddy sends the app one address it determined itself. `CF-Connecting-IP` counts only from Cloudflare's own ranges |
+| Upload abuse (S3 storage) | 10 photos per hour per visitor and per address; exact size signed into the upload link, 15 MB at most; unfinished uploads removed after a day |
+| AI training crawlers | Asked to stay out in `robots.txt`; search engines and AI search stay welcome |
+| Photo downloads through CloudFront | **Open:** billed by usage, no per-address limit. Watch the budget emails |
+| Botnets with many addresses | **Open until Cloudflare's proxy is on** |
+
+The budget only sends emails; it doesn't stop anything.
+
+**While the AWS account is on the Free plan,** usage draws down credits instead of billing a card, and running out suspends the
+account. **When upgrading to a paid plan,** put the photos distribution on CloudFront's flat-rate Free plan ($0, no overage
+charges; needs a WAF web ACL). Accounts still on the AWS Free Tier aren't eligible for it.
+
+**Turning on Cloudflare's proxy** (after the first deploy has its certificate): SSL/TLS mode **Full (strict)**, then switch the
+`wtggrlg.com` A record to Proxied. Caddy already trusts Cloudflare's ranges; if they change
+(<https://www.cloudflare.com/ips/>), update `deploy/Caddyfile`. The server's own address still answers directly until the
+Lightsail firewall allows only Cloudflare on 80/443.
+
 ## Cost notes
 
 - **Free plan:** the account has a $100 credit that **expires 2027-06-24**. After that the account is suspended unless it

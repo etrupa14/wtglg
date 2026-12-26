@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("next/cache", () => ({ cacheTag: vi.fn(), cacheLife: vi.fn(), revalidateTag: vi.fn() }));
-import robots from "./robots";
+import robots, { AI_TRAINING_BOTS } from "./robots";
 import { buildSitemap } from "./sitemap";
 
 describe("robots.txt", () => {
@@ -10,6 +10,7 @@ describe("robots.txt", () => {
     const rule = Array.isArray(r.rules) ? r.rules[0] : r.rules;
     expect(rule.disallow).toEqual(expect.arrayContaining(["/admin", "/plans", "/p/", "/preview", "/api/"]));
     expect(rule.allow).toBe("/");
+    expect(r.rules).toContainEqual({ userAgent: AI_TRAINING_BOTS, disallow: "/" });
     expect(r.sitemap).toBe("https://wtggrlg.test/sitemap.xml");
     vi.unstubAllEnvs();
   });

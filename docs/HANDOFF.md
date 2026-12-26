@@ -59,6 +59,9 @@ Where the work stands, so a new session or account can pick it up. Read this, `C
 - Playwright: 15/16 passed on the full run. The one failure was the home-screen test on desktop, which passed on a rerun and doesn't touch the transition.
 - `npm run build` passes (re-run before the commit, with 580/580 unit tests).
 
+**Bot and cost protection:** a per-address request cap in `src/proxy.ts`, spoof-proof visitor addresses and Cloudflare-ready
+Caddy, AI training crawlers refused in `robots.txt`. What's still open is in `docs/deployment.md`, "Bots and cost".
+
 ## Decisions made
 
 - Stale info will be handled by **reviews** later. No closed flag, "last checked" date or byline for now.
