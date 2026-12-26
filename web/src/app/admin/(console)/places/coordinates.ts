@@ -1,22 +1,12 @@
+import { parseLocation } from "@/lib/submissions/location";
+
 /**
- * Reads a pasted coordinate pair: "9.7869, 126.1563" (what Google Maps copies), "9.7869 126.1563",
- * or a Google Maps URL containing "@9.7869,126.1563", "!3d9.7869!4d126.1563" or "?q=9.7869,126.1563". Returns null unless both numbers are in range.
+ * Reads a pasted coordinate pair or a full Google Maps link; null when there is no pin in it. The same reader as the visitor
+ * form, so both save the same spot. A place link holds two: the place's own pin ("!3d…!4d…") and the map centre
+ * ("@…"), which can be a street away. The pin wins.
  * Shared by the form (client) and the server actions, so both agree.
  */
-export function parseLatLng(text: string): { lat: number; lng: number } | null {
-  const input = text.trim();
-  const num = "(-?\\d{1,3}(?:\\.\\d+)?)";
-  const match =
-    input.match(new RegExp(`^${num}\\s*[,;\\s]\\s*${num}$`)) ??
-    input.match(new RegExp(`@${num},${num}`)) ??
-    input.match(new RegExp(`!3d${num}!4d${num}`)) ??
-    input.match(new RegExp(`[?&](?:q|ll|query)=${num}(?:,|%2C)${num}`));
-  if (!match) return null;
-  const lat = Number(match[1]);
-  const lng = Number(match[2]);
-  if (!(Math.abs(lat) <= 90) || !(Math.abs(lng) <= 180)) return null;
-  return { lat, lng };
-}
+export const parseLatLng = (text: string): { lat: number; lng: number } | null => parseLocation(text);
 
 /** If `lat` holds a pasted pair and `lng` is empty, split it. Otherwise leave the values alone. */
 export function splitPastedCoordinates<T extends { lat?: unknown; lng?: unknown }>(raw: T): T {

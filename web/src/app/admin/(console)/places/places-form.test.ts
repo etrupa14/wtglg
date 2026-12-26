@@ -11,6 +11,10 @@ describe("parseLatLng", () => {
   it("reads a maps URL with @lat,lng", () => {
     expect(parseLatLng("https://www.google.com/maps/place/Foo/@9.7869,126.1563,17z")).toEqual({ lat: 9.7869, lng: 126.1563 });
   });
+  it("takes the place's own pin, not the map centre a street away", () => {
+    const link = "https://www.google.com/maps/place/Yohannes+Cafe/@14.5537872,121.0664237,19z/data=!4m6!3m5!1s0x3397c9000a291caf:0xca153400a74884b2!8m2!3d14.5543066!4d121.0665906!16s%2Fg%2F11wnf8xd0f!18m1!1e1?entry=tts";
+    expect(parseLatLng(link)).toEqual({ lat: 14.5543066, lng: 121.0665906 });
+  });
   it("rejects junk and out-of-range pairs", () => {
     expect(parseLatLng("hello")).toBeNull();
     expect(parseLatLng("95, 126")).toBeNull();
