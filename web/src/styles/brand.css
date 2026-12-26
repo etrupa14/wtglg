@@ -1,0 +1,41 @@
+/* Brand: wordmark, lockup and the small illustration moments (src/components/brand). Colours come from tokens. */
+.wm { display: inline-flex; font: 800 22px/28px var(--font-sans); letter-spacing: -0.045em; transform: skewX(-8deg); transform-origin: left center; }
+.wm b { font-weight: 800; }
+.wm-wtg { color: var(--ink); }
+.wm-gr { color: var(--violet); }
+.wm-lg { color: var(--blue); }
+.wm-plain b { color: var(--ink); }
+
+.brand-link { display: inline-flex; align-items: center; gap: var(--space-2); text-decoration: none; border-radius: var(--radius-sm); }
+/* Header lockup size. Bigger on the home screen, where the brand is the first thing people see. */
+.app-header { --header-h: 72px; --mark-h: 48px; --wm-size: 26px; }
+@media (min-width: 768px) { .app-header { --header-h: 84px; --mark-h: 58px; --wm-size: 30px; } }
+body:has(.hero) .app-header { --header-h: 88px; --mark-h: 58px; --wm-size: 29px; }
+@media (min-width: 768px) { body:has(.hero) .app-header { --header-h: 112px; --mark-h: 80px; --wm-size: 40px; } }
+.app-header .wrap { height: var(--header-h); }
+.brand-link { gap: 8px; flex: none; padding-right: 6px; }
+.brand-link .brand-pose { height: var(--mark-h) !important; width: auto !important; }
+.brand-link .wm { font-size: var(--wm-size); line-height: 1; }
+/* Small phones: Suggest becomes an icon so the bigger lockup fits; the link keeps its aria-label. */
+@media (max-width: 479px) { .sg-header-link .sg-short { display: none; } }
+.brand-pose { flex: none; max-width: 100%; }
+
+/* A pose with a line of text beside it, for inline status lines. */
+.brand-moment { display: flex; align-items: center; gap: var(--space-3); }
+.brand-moment p { margin: 0; }
+/* Loading: pose stacked over the line, centred in the page. */
+.brand-moment.is-loading { flex-direction: column; justify-content: center; text-align: center; min-height: 45vh; gap: var(--space-2); }
+
+/* Subtle breathing for the "lacing up" pose; off for people who asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .brand-pose-bob { animation: brand-bob 1.4s ease-in-out infinite; }
+}
+@keyframes brand-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+.brand-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+
+/* Page transition: the "Lacing up…" moment over the page, at least MIN_MS (PageTransition.tsx). */
+.page-transition { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); background: var(--paper); animation: page-transition-in 120ms ease-out; }
+.page-transition p { margin: 0; color: var(--ink-muted); font: 600 16px/24px var(--font-sans); }
+body:has(.admin-root) .page-transition { display: none; }
+@keyframes page-transition-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .page-transition { animation: none; } }

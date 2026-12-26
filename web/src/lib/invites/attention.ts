@@ -22,6 +22,7 @@ export const ATTENTION_LABEL = {
   followup_failed: "The business answered, but a follow-up step failed: check the place and its photos, then finish by hand",
   declined: "The business asked not to be listed",
   hide_failed: "The business asked not to be listed, but the place is still public: hide it",
+  taken_down: "The business took its live page down from the link: it's hidden now. Don't put it back unless they ask",
 } as const;
 export type AttentionReason = keyof typeof ATTENTION_LABEL;
 
@@ -33,6 +34,8 @@ export type AttentionItem = {
   destinationName: string;
   respondedAt: Date;
   reasons: AttentionReason[];
+  /** The place carries "Owner verified" now. */
+  ownerVerified: boolean;
 };
 
 const scopeOf = (staff: StaffActor) =>
@@ -50,6 +53,7 @@ export async function listInviteAttention(staff: StaffActor, filters: { destinat
       respondedAt: businessInvites.respondedAt,
       createdAt: businessInvites.createdAt,
       attention: businessInvites.attention,
+      ownerVerifiedAt: places.ownerVerifiedAt,
     })
     .from(businessInvites)
     .innerJoin(places, eq(places.id, businessInvites.placeId))
@@ -67,6 +71,7 @@ export async function listInviteAttention(staff: StaffActor, filters: { destinat
       destinationName: r.destinationName,
       respondedAt: r.respondedAt ?? r.createdAt,
       reasons: r.attention.filter((a): a is AttentionReason => a in ATTENTION_LABEL),
+      ownerVerified: r.ownerVerifiedAt !== null,
     }));
 }
 

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { dedupeItems, findPlanWith, mergeServerPlans, parseState, reorder, routePartLabel, sameItem, totalDistanceKm, type State } from "./model";
+import { MY_PLACES, dedupeItems, findPlanWith, mergeServerPlans, myPlacesPlan, parseState, reorder, routePartLabel, sameItem, totalDistanceKm, type State } from "./model";
 import type { Plan, PlanItem } from "./types";
 
 const U1 = "11111111-1111-4111-8111-111111111111";
 const U2 = "22222222-2222-4222-8222-222222222222";
 const item = (over: Partial<PlanItem> = {}): PlanItem => ({
-  placeId: "p1", slug: "cafe", destinationSlug: "siargao", name: "Cafe", category: "cafe", tone: "blue", lat: 9.8, lng: 126.1, ...over,
+  placeId: "p1", slug: "cafe", destinationSlug: "siargao", name: "Cafe", category: "food", tone: "blue", lat: 9.8, lng: 126.1, ...over,
 });
 const plan = (over: Partial<Plan> = {}): Plan => ({
   id: U1, name: "Trip", destinationSlug: "siargao", items: [], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", ...over,
@@ -98,5 +98,26 @@ describe("helpers", () => {
     expect(routePartLabel(0, 1, 4)).toBe("Open route in Google Maps");
     expect(routePartLabel(0, 2, 15)).toBe("Open route part 1 of 2 (stops 1–11)");
     expect(routePartLabel(1, 2, 15)).toBe("Open route part 2 of 2 (stops 11–15)");
+  });
+});
+
+describe("My places: one list across cities", () => {
+  it("keeps a plan with no city (destinationSlug '') when reading saved state", () => {
+    const s = parseState({ plans: [{ id: U1, name: MY_PLACES, destinationSlug: "", createdAt: "x", updatedAt: "y", items: [item({ destinationSlug: "pasig" }), item({ placeId: "p2", slug: "bar", destinationSlug: "makati" })] }] }, () => U2);
+    expect(s.plans).toHaveLength(1);
+    expect(s.plans[0].destinationSlug).toBe("");
+    expect(s.plans[0].items.map((i) => i.destinationSlug)).toEqual(["pasig", "makati"]);
+  });
+  it("finds the newest list without a city, never an old city plan", () => {
+    const oldCity = plan({ id: U1, destinationSlug: "pasig", updatedAt: "2026-12-01T00:00:00.000Z" });
+    const mine = plan({ id: U2, name: MY_PLACES, destinationSlug: "", updatedAt: "2026-11-01T00:00:00.000Z" });
+    expect(myPlacesPlan([oldCity, mine])?.id).toBe(U2);
+    expect(myPlacesPlan([oldCity])).toBeUndefined();
+  });
+  it("old one-city plans still parse and match their places", () => {
+    const old = plan({ destinationSlug: "pasig", items: [item({ placeId: "pl_cafe", slug: "cafe", destinationSlug: "pasig" })] });
+    const s = parseState({ plans: [old] }, () => U2);
+    expect(s.plans[0].destinationSlug).toBe("pasig");
+    expect(findPlanWith(s.plans, { placeId: "real-id", slug: "cafe", destinationSlug: "pasig" })?.id).toBe(U1);
   });
 });

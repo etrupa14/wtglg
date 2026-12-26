@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useFormStatus } from "react-dom";
-import { AlertCircle, ArrowDown, ArrowUp, Check, Pencil, Plus, X } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowUp, Ban, Check, Pencil, Plus, Search, X } from "lucide-react";
 import type { TagGroupWithTags } from "@/lib/places";
+import { TagIcon } from "@/components/TagIcon";
+import { TAG_ICON_KEYS, TAG_ICONS, isTagIconKey } from "@/lib/tag-icons";
 import { ActionForm, useActionFormState } from "../../../_components/ActionForm";
 import type { ActionState } from "../../../_lib/form";
 import { FlagToggle, TextInput } from "../../places/PlaceFields";
@@ -85,7 +87,10 @@ export function TagGroupCard({
           ) : (
             <li key={t.id} className="ts-row ts-row-shared">
               <span className="ts-row-text">
-                <span className="ts-label">{t.label}</span>
+                <span className="ts-label">
+                  <TagIcon icon={t.icon} />
+                  {t.label}
+                </span>
                 <span className="ts-slug">Also in {homeGroup[t.id] ?? "another group"} · edit it there</span>
               </span>
             </li>
@@ -115,14 +120,15 @@ function TagRow({ tag, first, last, places }: { tag: TagGroupWithTags["tags"][nu
   if (renaming) {
     return (
       <li className="ts-row ts-row-edit">
-        <RenameForm id={tag.id} label={tag.label} slug={tag.slug} onDone={() => setRenaming(false)} />
+        <RenameForm id={tag.id} label={tag.label} icon={tag.icon} slug={tag.slug} onDone={() => setRenaming(false)} />
       </li>
     );
   }
   return (
     <li className={tag.active ? "ts-row" : "ts-row ts-row-off"} aria-busy={pending || undefined}>
-      <button type="button" className="ts-row-text ts-rename" onClick={() => setRenaming(true)} aria-label={`Rename ${tag.label}`}>
+      <button type="button" className="ts-row-text ts-rename" onClick={() => setRenaming(true)} aria-label={`Edit ${tag.label}`}>
         <span className="ts-label">
+          <TagIcon icon={tag.icon} />
           {tag.label} <Pencil aria-hidden className="ts-pencil" />
         </span>
         <span className="ts-slug">
@@ -157,18 +163,20 @@ function TagRow({ tag, first, last, places }: { tag: TagGroupWithTags["tags"][nu
   );
 }
 
-function RenameForm({ id, label, slug, onDone }: { id: string; label: string; slug: string; onDone: () => void }) {
+function RenameForm({ id, label, icon, slug, onDone }: { id: string; label: string; icon: string | null; slug: string; onDone: () => void }) {
   return (
     <ActionForm action={renameTag} className="ts-inline-form" messages="none">
       <input type="hidden" name="id" value={id} />
-      <RenameFields label={label} slug={slug} onDone={onDone} />
+      <RenameFields label={label} icon={icon} slug={slug} onDone={onDone} />
     </ActionForm>
   );
 }
 
-function RenameFields({ label, slug, onDone }: { label: string; slug: string; onDone: () => void }) {
+function RenameFields({ label, icon, slug, onDone }: { label: string; icon: string | null; slug: string; onDone: () => void }) {
   const state = useActionFormState();
   const [value, setValue] = useState(label);
+  // null (never set) shows as "No icon" here; saving then stores "" and the seed won't fill it in later.
+  const [picked, setPicked] = useState(isTagIconKey(icon) ? icon : "");
   useOnResult(state, (s) => s.ok && onDone());
   return (
     <>
@@ -184,6 +192,7 @@ function RenameFields({ label, slug, onDone }: { label: string; slug: string; on
         maxLength={40}
         onKeyDown={(e) => e.key === "Escape" && onDone()}
       />
+      <IconPicker value={picked} onChange={setPicked} error={state.fieldErrors?.icon} />
       <div className="ts-form-actions">
         <Save>
           <Check aria-hidden /> Save
@@ -193,6 +202,67 @@ function RenameFields({ label, slug, onDone }: { label: string; slug: string; on
         </button>
       </div>
     </>
+  );
+}
+
+// ---------------------------------------------------------------- icon picker
+
+/** Search words for an icon key: "paw-print" → "paw print". */
+const words = (key: string) => key.replace(/-/g, " ");
+
+/**
+ * Pick a tag's icon: a search box over the registry, then a grid of icons plus "No icon". Posts one hidden `icon`
+ * field (a registry key, or "" for none); the server checks it against the same registry.
+ */
+function IconPicker({ value, onChange, error }: { value: string; onChange: (key: string) => void; error?: string }) {
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const shown = q ? TAG_ICON_KEYS.filter((k) => words(k).includes(q) || k.includes(q)) : TAG_ICON_KEYS;
+  return (
+    <fieldset className="pf-field pf-fieldset ts-icons" aria-describedby={error ? "e-icon" : "h-icon"}>
+      <legend className="pf-label">Icon</legend>
+      <input type="hidden" name="icon" value={value} />
+      <div className="ts-icon-search">
+        <Search aria-hidden />
+        <input
+          type="search"
+          className="input pf-input"
+          placeholder="Search icons, e.g. coffee"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+          aria-label="Search icons"
+          autoComplete="off"
+        />
+      </div>
+      <div className="ts-icon-grid" role="group" aria-label="Icons">
+        {!q && (
+          <button type="button" className="ts-icon-opt" aria-pressed={value === ""} onClick={() => onChange("")} title="No icon">
+            <Ban aria-hidden />
+            <span className="sr-only">No icon</span>
+          </button>
+        )}
+        {shown.map((key) => {
+          const Icon = TAG_ICONS[key];
+          return (
+            <button key={key} type="button" className="ts-icon-opt" aria-pressed={value === key} onClick={() => onChange(key)} title={words(key)}>
+              <Icon aria-hidden />
+              <span className="sr-only">{words(key)}</span>
+            </button>
+          );
+        })}
+        {shown.length === 0 && <p className="help ts-icon-none">No icon matches “{query.trim()}”.</p>}
+      </div>
+      {error ? (
+        <p className="error" id="e-icon">
+          <AlertCircle aria-hidden /> {error}
+        </p>
+      ) : (
+        <p className="help" id="h-icon">
+          {value ? `Shows before the label: ${words(value)}.` : "No icon: just the label."}
+        </p>
+      )}
+    </fieldset>
   );
 }
 

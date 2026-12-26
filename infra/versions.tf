@@ -25,7 +25,7 @@ provider "aws" {
   default_tags {
     tags = {
       env        = var.environment
-      service    = "wtglg"
+      service    = "wtggrlg"
       owner      = var.owner
       managed_by = "terraform"
     }

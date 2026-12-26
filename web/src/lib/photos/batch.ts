@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { destinations, photos, places } from "@/db/schema";
 import { writeAudit } from "@/lib/audit";
 import { revalidatePublicData } from "@/lib/data";
+import { enqueueSeoRefresh } from "@/lib/seo/queue";
 import { can, type StaffActor } from "@/lib/permissions";
 import { PhotoIntakeError, setCoverIfNone, setPhotoStatus } from "./intake";
 
@@ -120,4 +121,5 @@ export async function reorderPhotos(placeId: string, rawIds: unknown, actor: Sta
     });
   });
   revalidatePublicData([place.destinationSlug]);
+  await enqueueSeoRefresh({ placeIds: [placeId] });
 }

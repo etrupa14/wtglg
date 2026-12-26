@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Store } from "lucide-react";
 import { requireStaff } from "@/lib/auth/session";
 import { canAnywhere } from "@/lib/permissions";
 import { listReview, reviewCount } from "@/lib/review";
@@ -60,6 +60,11 @@ export default async function ReviewPage({ searchParams }: PageProps<"/admin/rev
                 <div>
                   <p className="as-row-name">{item.placeName}</p>
                   <p className="as-row-meta">{item.destinationName ?? "Unknown destination"}{item.detail ? ` · ${item.detail}` : ""}</p>
+                  {item.type === "business" && item.ownerVerified !== undefined && (
+                    <p className={item.ownerVerified ? "as-row-owner as-row-owner-on" : "as-row-owner"}>
+                      <Store aria-hidden /> {item.ownerVerified ? "Owner verified" : "Not owner verified"}
+                    </p>
+                  )}
                 </div>
                 <span className="as-row-age">{age(item.createdAt)} <ChevronRight aria-hidden style={{ width: 16, height: 16, verticalAlign: "middle" }} /></span>
               </Link>

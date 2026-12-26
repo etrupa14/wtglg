@@ -30,7 +30,7 @@ describe("destinationSchema", () => {
 });
 
 describe("categorySchema", () => {
-  const cat = { slug: "cafe", name: "Café", plural: "Cafés", icon: "coffee", sortOrder: "1" };
+  const cat = { slug: "clothing", name: "Clothing", plural: "Clothing shops", icon: "shirt", sortOrder: "1" };
   it("accepts real lucide icons and an empty icon", () => {
     expect(categorySchema.safeParse(cat).success).toBe(true);
     expect(categorySchema.safeParse({ ...cat, icon: "bed-double" }).success).toBe(true);

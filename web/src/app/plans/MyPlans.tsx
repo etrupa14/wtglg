@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronRight, Heart, Route } from "lucide-react";
+import { ChevronRight, Route } from "lucide-react";
+import { PoseWtg } from "@/components/brand/Poses";
 import { useHydrated, usePlans, useSyncStatus } from "@/lib/plans/store";
 import { SyncNote } from "./SyncNote";
 import "@/styles/plans.css";
@@ -19,9 +20,9 @@ export function MyPlans() {
       <>
         <SyncNote />
         <div className="empty">
-          <Heart aria-hidden />
-          <h2 className="title-3">No plans yet</h2>
-          <p className="body-sm">Tap the heart on any place, or “Add to plan”, and we’ll start a plan for that destination.</p>
+          <PoseWtg height={120} />
+          <h2 className="title-3">Nothing saved yet</h2>
+          <p className="body-sm">Tap + on any place and it lands in My places. Any city, one list.</p>
           <Link href="/" className="btn btn-primary">Find places</Link>
         </div>
       </>

@@ -12,17 +12,8 @@ export type Destination = {
   isActive: boolean;
 };
 
-export type CategorySlug =
-  | "food"
-  | "cafe"
-  | "bar"
-  | "beach"
-  | "viewpoint"
-  | "nature"
-  | "tour"
-  | "sights"
-  | "stay"
-  | "shopping";
+/** The launch categories (decision 2026-12-26: food, courts & gyms, clothing shops, gig spots). */
+export type CategorySlug = "food" | "sports" | "clothing" | "events";
 
 export type Category = { slug: CategorySlug; name: string; plural: string };
 
@@ -34,7 +25,16 @@ export type PlaceTag = "verified" | "gem" | "community";
  * as it appears on a place. `group` is the heading's label, as shown for the place's category; `single` = a pick-one group
  * (Price), shown next to the category; `scoped` = a category's own group (Coffee & craft).
  */
-export type PlaceLabel = { slug: string; label: string; group: string; groupSlug: string; single: boolean; scoped: boolean };
+export type PlaceLabel = {
+  slug: string;
+  label: string;
+  /** Tag icon registry key (src/lib/tag-icons.ts); null or "" = no icon. */
+  icon: string | null;
+  group: string;
+  groupSlug: string;
+  single: boolean;
+  scoped: boolean;
+};
 
 export type PlaceStatus = "pending" | "approved" | "rejected" | "hidden" | "merged";
 
@@ -53,7 +53,12 @@ export type Photo = {
   /** Where the photo came from, for attribution (e.g. its Wikimedia Commons page). */
   sourceUrl?: string;
   status: "pending" | "approved" | "rejected";
+  /** We hold rights to use it beyond the place page (landing pages, structured data, share images). See lib/seo/photo-rights. */
+  permitted?: boolean;
 };
+
+/** A neighbourhood as shown with a place ("Buting"). */
+export type NeighbourhoodLabel = { name: string; slug: string };
 
 export type Place = {
   id: string;
@@ -68,12 +73,21 @@ export type Place = {
   labels: PlaceLabel[];
   /** When a staff member visited and checked the details (ISO); absent = not author verified. */
   verifiedAt?: string;
+  /** When the business approved this page through its preview link (ISO); absent = not owner verified. */
+  ownerVerifiedAt?: string;
   status: PlaceStatus;
   location: { lat: number; lng: number };
+  /** What locals call the part of the city it's in; absent = not set. Shown before the city ("Buting, Pasig"). */
+  neighbourhood?: NeighbourhoodLabel;
+  /** Legacy free-text area, used only when there is no neighbourhood. */
   area: string;
   address: string;
   description: string;
   hours?: string;
   tip?: string;
   photos: Photo[];
+  /** Last change (ISO), for sitemap lastmod. Absent on sample data. */
+  updatedAt?: string;
+  phone?: string;
+  website?: string;
 };

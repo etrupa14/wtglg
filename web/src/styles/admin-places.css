@@ -59,3 +59,8 @@
 .merge-option:has(input:checked) { border-color: var(--blue); background: var(--blue-tint); }
 .merge-option input { margin-top: 2px; accent-color: var(--blue); width: 18px; height: 18px; flex: none; }
 .merge-option .help { display: block; }
+
+/* Review: Owner verified status on business replies */
+.as-row-owner { display: inline-flex; align-items: center; gap: 4px; margin: 2px 0 0; color: var(--ink-muted); font: 500 13px/18px var(--font-sans); }
+.as-row-owner svg { width: 14px; height: 14px; flex: none; }
+.as-row-owner-on { color: var(--blue); }

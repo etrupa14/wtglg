@@ -5,10 +5,12 @@ import { db } from "@/db";
 import { destinations, photos, places, user, type PhotoVariant } from "@/db/schema";
 import { writeAudit } from "@/lib/audit";
 import { revalidatePublicData } from "@/lib/data";
+import { enqueueSeoRefresh } from "@/lib/seo/queue";
 import { enqueuePhotoProcessing } from "@/lib/jobs";
 import { can, canAnywhere, type StaffActor } from "@/lib/permissions";
 import { createDownloadUrl, headObject, isAllowedImageType } from "@/lib/storage";
 import { PhotoIntakeError } from "./intake";
+import { PHOTO_SOURCES, autoCredit, creditFor, needsChecklist, type PhotoSource } from "./source";
 import { photoSrc, pickVariant, publicPhotoUrl } from "./url";
 
 /** Staff-side photo reads and small edits. Moderation decisions themselves live in `intake.ts`. */
@@ -26,6 +28,8 @@ export type StaffPhotoRow = {
   caption: string;
   credit: string;
   sourceUrl: string | null;
+  /** Where staff say it came from; null for community and older uploads. */
+  source: PhotoSource | null;
   submitter: { kind: "guest" | "staff" | "unknown"; label: string };
   rightsConfirmedAt: Date;
   createdAt: Date;
@@ -48,6 +52,7 @@ const select = {
   caption: photos.caption,
   credit: photos.credit,
   sourceUrl: photos.sourceUrl,
+  source: photos.source,
   guestId: photos.submittedByGuestId,
   staffId: photos.submittedByStaffId,
   staffName: user.name,
@@ -70,7 +75,7 @@ export async function previewUrlFor(photo: { variants: PhotoVariant[]; storageKe
 type RawRow = {
   id: string; placeId: string; placeName: string; placeSlug: string; destinationId: string; destinationSlug: string;
   status: StaffPhotoRow["status"]; isCover: boolean; processedAt: Date | null; variants: PhotoVariant[]; storageKey: string;
-  caption: string; credit: string; sourceUrl: string | null; guestId: string | null; staffId: string | null; staffName: string | null;
+  caption: string; credit: string; sourceUrl: string | null; source: PhotoSource | null; guestId: string | null; staffId: string | null; staffName: string | null;
   rightsConfirmedAt: Date; createdAt: Date;
 };
 
@@ -89,6 +94,7 @@ async function toRows(typed: RawRow[]): Promise<StaffPhotoRow[]> {
       caption: r.caption,
       credit: r.credit,
       sourceUrl: r.sourceUrl,
+      source: r.source,
       submitter: r.staffId
         ? { kind: "staff" as const, label: r.staffName ?? "Staff" }
         : r.guestId
@@ -157,12 +163,16 @@ const detailsSchema = z.strictObject({
   caption: z.string().trim().max(300),
   credit: z.string().trim().max(200),
   sourceUrl: z.union([z.literal(""), z.url({ protocol: /^https?$/ }).max(2000)]),
+  /** Absent = keep it; "" = not set. */
+  source: z.union([z.literal(""), z.enum(PHOTO_SOURCES)]).optional(),
+  /** "I checked this": needed when the source changes to a social or website one. */
+  checklistConfirmed: z.boolean().optional(),
 });
 export type PhotoDetails = z.input<typeof detailsSchema>;
 
 async function loadPhotoWithPlace(photoId: string) {
   const [row] = await db
-    .select({ photo: photos, destinationId: places.destinationId, destinationSlug: destinations.slug })
+    .select({ photo: photos, placeName: places.name, destinationId: places.destinationId, destinationSlug: destinations.slug })
     .from(photos)
     .innerJoin(places, eq(photos.placeId, places.id))
     .innerJoin(destinations, eq(places.destinationId, destinations.id))
@@ -190,15 +200,30 @@ export async function destinationIdOfPlace(placeId: string): Promise<string | nu
   return row?.destinationId ?? null;
 }
 
-/** Edit caption, credit and source link. Needs place.edit or photo.approve for the photo's destination. */
+/**
+ * Edit caption, credit, source link and where the photo came from. Needs place.edit or photo.approve for the photo's
+ * destination. Switching to a social or website source needs the checklist tick (`checklist_required`). An empty
+ * credit, or the old automatic credit after a source change, becomes the new source's automatic credit
+ * ("Yohannes Cafe on Instagram"). A source change is audited on its own (`photo.update_source`) and, like every edit,
+ * queues the SEO refresh (the photo rule depends on it).
+ */
 export async function updatePhotoDetails(photoId: string, input: PhotoDetails, actor: StaffActor) {
   const parsed = detailsSchema.safeParse(input);
   if (!parsed.success) throw new PhotoIntakeError("invalid", z.prettifyError(parsed.error));
-  const { photo, destinationId, destinationSlug } = await loadPhotoWithPlace(photoId);
+  const { photo, placeName, destinationId, destinationSlug } = await loadPhotoWithPlace(photoId);
   if (!can(actor, "place.edit", { destinationId }) && !can(actor, "photo.approve", { destinationId })) {
     throw new PhotoIntakeError("forbidden", "You can't edit photos for this destination.");
   }
-  const next = { caption: parsed.data.caption, credit: parsed.data.credit, sourceUrl: parsed.data.sourceUrl || null };
+  const { caption, credit, sourceUrl, source: rawSource, checklistConfirmed } = parsed.data;
+  const source: PhotoSource | null = rawSource === undefined ? photo.source : rawSource || null;
+  const sourceChanged = source !== photo.source;
+  if (sourceChanged && needsChecklist(source) && checklistConfirmed !== true) {
+    throw new PhotoIntakeError("checklist_required", "Tick the checklist first: it's needed for photos from the business's socials or website.");
+  }
+  // The automatic credit follows the source; a credit staff wrote themselves is kept.
+  const wasAuto = !!photo.source && credit.trim() === autoCredit(photo.source, placeName);
+  const nextCredit = sourceChanged && wasAuto ? creditFor("", source, placeName) : creditFor(credit, source, placeName);
+  const next = { caption, credit: nextCredit, sourceUrl: sourceUrl || null, source };
   await db.transaction(async (tx) => {
     await tx.update(photos).set({ ...next, updatedAt: new Date() }).where(eq(photos.id, photoId));
     await writeAudit(tx, {
@@ -206,11 +231,22 @@ export async function updatePhotoDetails(photoId: string, input: PhotoDetails, a
       action: "photo.update_details",
       entityType: "photo",
       entityId: photoId,
-      before: { caption: photo.caption, credit: photo.credit, sourceUrl: photo.sourceUrl },
+      before: { caption: photo.caption, credit: photo.credit, sourceUrl: photo.sourceUrl, source: photo.source },
       after: next,
     });
+    if (sourceChanged) {
+      await writeAudit(tx, {
+        actor: { type: "staff", id: actor.id },
+        action: "photo.update_source",
+        entityType: "photo",
+        entityId: photoId,
+        before: { source: photo.source },
+        after: { source, ...(needsChecklist(source) ? { checklistConfirmed: true } : {}) },
+      });
+    }
   });
   revalidatePublicData([destinationSlug]);
+  await enqueueSeoRefresh({ placeIds: [photo.placeId] });
 }
 
 /** Queue processing again (e.g. after a failure). Needs photo.approve for the photo's destination. */

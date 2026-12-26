@@ -1,8 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
+import { Suspense } from "react";
 import { AppHeader } from "@/components/AppHeader";
+import { PageTransition } from "@/components/PageTransition";
 import { SiteFooter } from "@/components/SiteFooter";
+import { siteUrl } from "@/lib/site";
 import "./globals.css";
+import "@/styles/brand.css";
 
 const jakarta = Plus_Jakarta_Sans({
   variable: "--font-jakarta",
@@ -11,8 +15,10 @@ const jakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: { default: "wtggrlg — where to go, get ready, let's go", template: "%s · wtggrlg" },
-  description: "Places in the Philippines, picked and approved by people who've been. Browse, save to a plan, and navigate.",
+  // Canonical and Open Graph URLs are relative in pages; this makes them absolute (APP_URL).
+  metadataBase: new URL(siteUrl()),
+  title: { default: "wtggrlg — where to go, get ready, let's go", template: "%s — wtggrlg" },
+  description: "Where to go, get ready, let's go — good spots around here, from people who live here.",
 };
 
 export const viewport: Viewport = {
@@ -29,6 +35,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <AppHeader />
         <main>{children}</main>
         <SiteFooter />
+        <Suspense fallback={null}>
+          <PageTransition />
+        </Suspense>
       </body>
     </html>
   );

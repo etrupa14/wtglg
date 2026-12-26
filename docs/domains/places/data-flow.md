@@ -101,11 +101,11 @@ Only the fields present in the patch are written; absent fields keep their value
 
 ### Tags to visitors
 
-`queryPublicPlaces` loads the places' **active** tags and all `tag_groups` (two extra queries, no N+1). Each tag is placed under the first of its groups that applies to the place's category (`groupForCategory`; "Chain" shows under Kitchen on a Food place) and dropped if none does. `Place.labels` = `{ slug, label, group, groupSlug, single, scoped }`, sorted by group then tag order. The place page shows the pick-one tag (Price) in the category line ("Café · ₱₱", full label as the tooltip) and the rest as chips under their group headings (`PlaceTags`). The city page (`PlaceList`) filters with `?category=` (a category, `verified` or `gems`) and `?tag=` together; tag chips are Good for + Vibe, plus the category's own groups once a category is picked, only tags used by a place in view, at most 10 (most used). Old `?category=tag-<slug>` links still work.
+`queryPublicPlaces` loads the places' **active** tags and all `tag_groups` (two extra queries, no N+1). Each tag is placed under the first of its groups that applies to the place's category (`groupForCategory`; "Chain" shows under Kitchen on a Food place) and dropped if none does. `Place.labels` = `{ slug, label, icon, group, groupSlug, single, scoped }`, sorted by group then tag order. The place page shows the pick-one tag (Price) in the category line ("Food · ₱₱", full label as the tooltip) and the rest as chips under their group headings (`PlaceTags`). The city page (`PlaceList`) filters with `?category=` (a category, `verified` or `gems`) and `?tag=` together; tag chips are Good for + Vibe, plus the category's own groups once a category is picked, only tags used by a place in view, at most 10 (most used). Old `?category=tag-<slug>` links still work.
 
 ### Settings → Tags
 
-`/admin/settings/tags` (`category.manage`): `createTagGroup` / `updateTagGroup` (label, pick-one, categories; making a group pick-one is refused while a place has two of its tags), `createTag` (slug from the label, appended to the group), `renameTag` (label only), `moveTag` (swap with the neighbour in its own group, renumbering 0..n), `setTagActive`. Each: zod, a transaction with an audit entry (`tag_group.create|update`, `tag.create|rename|move|activate|deactivate`), then `revalidatePath` of the page and `revalidatePublicData` for every destination.
+`/admin/settings/tags` (`category.manage`): `createTagGroup` / `updateTagGroup` (label, pick-one, categories; making a group pick-one is refused while a place has two of its tags), `createTag` (slug from the label, appended to the group), `renameTag` (label, and the icon when the form sends one), `moveTag` (swap with the neighbour in its own group, renumbering 0..n), `setTagActive`. Each: zod, a transaction with an audit entry (`tag_group.create|update`, `tag.create|rename|icon|move|activate|deactivate`), then `revalidatePath` of the page and `revalidatePublicData` for every destination.
 
 ## Status changes
 
@@ -144,3 +144,11 @@ sequenceDiagram
 ## Seed (dev/preview)
 
 `web/scripts/seed.ts` upserts sample places by `(destination_id, slug)` straight into `places`, bypassing the service: no identifiers, no audit, no revalidation. Re-runs update content fields but leave `status` and `published_at` alone, so a place a moderator hid stays hidden.
+
+## Categories migration (2026-12-26, `0010_four_categories`)
+
+Data-only, re-runnable, safe on a fresh database: (1) upsert food / sports / clothing / events with names, plurals, icons and order; (2) move places (and pending suggestions' `categoryId`) in the nine retired categories to food; (3) delete the Outdoors and Stay type groups (their `place_tags` first, then other tags' `also_in` links, the tags, the groups); (4) any other group scoped to a retired category follows its places to food (every-category groups stay every-category); (5) Coffee & craft and Kitchen → food, Drinks → food + events, Chain loses "also in Kitchen"; (6) delete the retired categories. The new groups and tag icons come from `npm run db:seed`. Checked from scratch on a throwaway database (`wtglg_tmp_check`: migrate, seed twice, then dropped) and on the local one. `places-backup load` maps a retired category slug to food (`legacyCategories` in `reference-data.ts`).
+
+## Owner verified
+
+Set and cleared as described in [business-consent](../business-consent/data-flow.md#owner-verified). Staff removal: the editor's Highlights card has an "Owner verified" switch, enabled only when the place is owner verified and the staff member has `place.approve`; switching it off posts `ownerVerified=false` → `updatePlaceAction` (refuses without `place.approve`) → `updatePlace` → `clearOwnerVerified(tx, id, staff, "staff")` inside the update transaction, then the usual revalidation.

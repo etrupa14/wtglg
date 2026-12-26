@@ -8,6 +8,7 @@ import { categories, destinations, placeTags, tagGroups, tags } from "@/db/schem
 import { writeAudit } from "@/lib/audit";
 import { requireCan } from "@/lib/auth/session";
 import { revalidatePublicData } from "@/lib/data";
+import { isTagIconKey } from "@/lib/tag-icons";
 import { failed, invalid, isUniqueViolation, type ActionState } from "../../../_lib/form";
 import { slugFromLabel } from "./slug";
 
@@ -30,7 +31,13 @@ const idList = z
 const groupSchema = z.object({ label, single: flag, categoryIds: idList });
 const editGroupSchema = groupSchema.extend({ id });
 const newTagSchema = z.object({ groupId: id, label });
-const renameSchema = z.object({ id, label });
+/** A tag's icon: a key of the registry, or "" for "No icon". Absent = leave it as it is. */
+const icon = z
+  .string()
+  .trim()
+  .refine((v) => v === "" || isTagIconKey(v), "Pick an icon from the list.")
+  .optional();
+const renameSchema = z.object({ id, label, icon });
 
 const staffAudit = (staffId: string) => ({ type: "staff" as const, id: staffId });
 
@@ -139,22 +146,32 @@ export async function createTag(_prev: ActionState, formData: FormData): Promise
   return { ok: true, message: `Added ${name}.` };
 }
 
+/**
+ * Edits a tag: its label (the slug never changes) and, when the form sends one, its icon (a registry key, or "" for
+ * "No icon", which the seed then leaves alone). Each change is audited on its own (tag.rename, tag.icon).
+ */
 export async function renameTag(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const staff = await requireCan("category.manage");
   const parsed = renameSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return invalid(parsed.error, formData);
-  const { id: tagId, label: name } = parsed.data;
+  const { id: tagId, label: name, icon: nextIcon } = parsed.data;
   const found = await db.transaction(async (tx) => {
     const [before] = await tx.select().from(tags).where(eq(tags.id, tagId)).for("update");
     if (!before) return false;
-    if (before.label === name) return true;
-    await tx.update(tags).set({ label: name }).where(eq(tags.id, tagId));
-    await writeAudit(tx, { actor: staffAudit(staff.id), action: "tag.rename", entityType: "tag", entityId: tagId, before: { label: before.label }, after: { label: name } });
+    const renamed = before.label !== name;
+    const iconChanged = nextIcon !== undefined && nextIcon !== (before.icon ?? null);
+    if (!renamed && !iconChanged) return true;
+    await tx
+      .update(tags)
+      .set({ ...(renamed ? { label: name } : {}), ...(iconChanged ? { icon: nextIcon } : {}), updatedAt: new Date() })
+      .where(eq(tags.id, tagId));
+    if (renamed) await writeAudit(tx, { actor: staffAudit(staff.id), action: "tag.rename", entityType: "tag", entityId: tagId, before: { label: before.label }, after: { label: name } });
+    if (iconChanged) await writeAudit(tx, { actor: staffAudit(staff.id), action: "tag.icon", entityType: "tag", entityId: tagId, before: { icon: before.icon }, after: { icon: nextIcon } });
     return true;
   });
   if (!found) return failed("That tag no longer exists.", formData);
   await refresh();
-  return { ok: true, message: "Renamed." };
+  return { ok: true, message: "Saved." };
 }
 
 const moveSchema = z.object({ id, direction: z.enum(["up", "down"]) });

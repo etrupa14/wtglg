@@ -1,8 +1,10 @@
 "use client";
 
-import { useActionState, useId } from "react";
+import { useActionState, useId, useState } from "react";
 import { AlertCircle, Check } from "lucide-react";
 import { idle, type ActionState } from "../../_lib/form";
+import { SourceChecklist, SourcePicker } from "@/components/photos/SourcePicker";
+import { autoCredit, isPhotoSource, needsChecklist, type PhotoSource } from "@/lib/photos/source";
 import { changePhotoStatus, makeCoverPhoto, reprocessPhotoAction, savePhotoDetails } from "./actions";
 
 type Action = (prev: ActionState, formData: FormData) => Promise<ActionState>;
@@ -62,12 +64,24 @@ export function PhotoControls({ photo, compact = false }: { photo: ControlsPhoto
   );
 }
 
-/** Caption, credit and source link. Unique ids per card (many cards share a page). */
-export function PhotoDetailsForm({ photo }: { photo: { id: string; placeId: string; caption: string; credit: string; sourceUrl: string | null } }) {
+/**
+ * Caption, credit, link to the post and where it's from. Unique ids per card (many cards share a page). Switching to a
+ * social or website source shows the checklist and its tick (the server checks it too). An empty credit is filled in
+ * from the source ("Yohannes Cafe on Instagram").
+ */
+export function PhotoDetailsForm({
+  photo,
+}: {
+  photo: { id: string; placeId: string; caption: string; credit: string; sourceUrl: string | null; source?: PhotoSource | null; placeName?: string };
+}) {
   const [state, formAction, pending] = useActionState(savePhotoDetails, idle);
   const uid = useId();
   const v = (name: string, initial: string) => state.values?.[name] ?? initial;
-  const field = (name: "caption" | "credit" | "sourceUrl", label: string, initial: string, type = "text") => (
+  const echoed = state.values?.source;
+  const [source, setSource] = useState<PhotoSource | null>(isPhotoSource(echoed) ? echoed : (photo.source ?? null));
+  const [checked, setChecked] = useState(false);
+  const changedToBorrowed = source !== (photo.source ?? null) && needsChecklist(source);
+  const field = (name: "caption" | "credit" | "sourceUrl", label: string, initial: string, type = "text", placeholder?: string) => (
     <div className="field">
       <label className="field-label" htmlFor={`${uid}-${name}`}>{label}</label>
       <input
@@ -77,6 +91,7 @@ export function PhotoDetailsForm({ photo }: { photo: { id: string; placeId: stri
         className="input"
         defaultValue={v(name, initial)}
         key={v(name, initial)}
+        placeholder={placeholder}
         aria-invalid={state.fieldErrors?.[name] ? true : undefined}
         aria-describedby={state.fieldErrors?.[name] ? `${uid}-${name}-e` : undefined}
       />
@@ -87,11 +102,17 @@ export function PhotoDetailsForm({ photo }: { photo: { id: string; placeId: stri
     <form action={formAction} className="ph-card-edit" noValidate>
       <input type="hidden" name="photoId" value={photo.id} />
       <input type="hidden" name="placeId" value={photo.placeId} />
+      {photo.placeName !== undefined && (
+        <>
+          <SourcePicker value={source} onChange={setSource} name="source" compact />
+          {changedToBorrowed && <SourceChecklist checked={checked} onChange={setChecked} name="checklistConfirmed" />}
+        </>
+      )}
       {field("caption", "Caption", photo.caption)}
-      {field("credit", "Credit", photo.credit)}
-      {field("sourceUrl", "Source link", photo.sourceUrl ?? "", "url")}
+      {field("credit", "Credit", photo.credit, "text", source && photo.placeName ? autoCredit(source, photo.placeName) : undefined)}
+      {field("sourceUrl", "Link to the post", photo.sourceUrl ?? "", "url", "https://")}
       <div className="admin-actions">
-        <button type="submit" className="btn btn-secondary btn-sm" disabled={pending}>Save details</button>
+        <button type="submit" className="btn btn-secondary btn-sm" disabled={pending || (changedToBorrowed && !checked)}>Save details</button>
         <Feedback state={state.fieldErrors ? { ...state, error: undefined } : state} />
       </div>
     </form>

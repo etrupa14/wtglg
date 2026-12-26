@@ -1,6 +1,7 @@
-import { BadgeCheck } from "lucide-react";
+import { BadgeCheck, Store } from "lucide-react";
 import type { PlaceLabel } from "@/lib/types";
 import { shortTagLabel } from "@/lib/places/tag-rules";
+import { TagIcon } from "./TagIcon";
 
 /** The pick-one tag (Price) of a place, shown next to its category: "Café · ₱₱". */
 export function PriceMark({ labels }: { labels: PlaceLabel[] }) {
@@ -35,6 +36,7 @@ export function PlaceTags({ labels }: { labels: PlaceLabel[] }) {
             <ul className="place-labels">
               {g.tags.map((t) => (
                 <li key={t.slug} className="place-label">
+                  <TagIcon icon={t.icon} />
                   {t.label}
                 </li>
               ))}
@@ -55,6 +57,28 @@ export function VerifiedBadge({ at }: { at: string }) {
       <span>
         <strong>Author verified</strong>
         <span className="verified-when">Visited and checked on {when}</span>
+      </span>
+    </div>
+  );
+}
+
+/** One line on what "Owner verified" means: the tooltip on cards and the explainer on the place page. */
+export const OWNER_VERIFIED_HINT = "The owner checked this page themselves.";
+
+/**
+ * "Owner verified": the business approved this page through its private preview link. A store, not a check mark, and
+ * blue, not green, so it never reads as the staff "Author verified" badge.
+ */
+export function OwnerVerifiedBadge({ at }: { at: string }) {
+  const when = new Date(at).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "Asia/Manila" });
+  return (
+    <div className="owner-badge">
+      <Store aria-hidden />
+      <span>
+        <strong>Owner verified</strong>
+        <span className="verified-when">
+          {OWNER_VERIFIED_HINT} <time dateTime={at}>{when}</time>
+        </span>
       </span>
     </div>
   );

@@ -93,7 +93,7 @@ variable "owner" {
 }
 
 locals {
-  name        = "wtglg"
+  name        = "wtggrlg"
   mail_domain = var.mail_domain != "" ? var.mail_domain : var.domain
   cors_origins = concat(
     ["https://${var.domain}"],

@@ -1,8 +1,9 @@
+import { TagIcon } from "@/components/TagIcon";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
-import { Clock, Gem, Globe, Lightbulb, LinkIcon, Mail, MapPin, Phone, ShieldCheck } from "lucide-react";
+import { Clock, ExternalLink, Gem, Globe, Lightbulb, LinkIcon, Mail, MapPin, Phone, ShieldCheck } from "lucide-react";
 import { PhotoView } from "@/components/PhotoView";
 import { getPreview } from "@/lib/invites";
 import { LEGAL } from "@/lib/legal";
@@ -59,6 +60,7 @@ async function PreviewContent({ params }: { params: PageProps<"/preview/[token]"
   if (preview.state === "answered") {
     return (
       <Confirmation
+        kind={preview.kind}
         decision={preview.decision}
         published={preview.published}
         photosPublished={preview.photosPublished}
@@ -72,20 +74,42 @@ async function PreviewContent({ params }: { params: PageProps<"/preview/[token]"
   const strip: Photo[] = photos.length ? photos.map((p, i) => ({ id: p.id, src: p.src ?? undefined, tone: (["blue", "violet", "neutral"] as const)[i % 3], ratio: p.ratio, caption: p.caption, credit: "", status: "approved" })) : [NO_PHOTO];
   const category = place.categorySlug as CategorySlug;
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${place.location.lat},${place.location.lng}`;
+  const live = preview.kind === "published";
 
   return (
     <>
-      <div className="bi-banner" role="note">
-        <span className="bi-banner-pill">Preview</span>
-        <span>Not public yet. Only people with this link can see it.</span>
-      </div>
+      {live ? (
+        <div className="bi-banner" role="note">
+          <span className="bi-banner-pill">Live</span>
+          <span>
+            Your place is on wtggrlg. Here&apos;s how it looks.
+            {preview.liveUrl && <> <a href={preview.liveUrl} target="_blank" rel="noopener noreferrer">See the live page <ExternalLink aria-hidden style={{ width: 14, height: 14, verticalAlign: "-2px" }} /></a></>}
+          </span>
+        </div>
+      ) : (
+        <div className="bi-banner" role="note">
+          <span className="bi-banner-pill">Preview</span>
+          <span>Not public yet. Only people with this link can see it.</span>
+        </div>
+      )}
 
       <header className="bi-intro">
-        <p className="bi-eyebrow">wtggrlg · free trip planning for the Philippines</p>
-        <h1 className="bi-h1">Can we recommend {place.name} to travellers?</h1>
-        <p className="bi-lead">
-          Here&apos;s how your listing would look. We don&apos;t sell anything or take bookings: we help people plan trips. You decide what we show, and you can ask us to take it down any time.
-        </p>
+        <p className="bi-eyebrow">wtggrlg · a few of us keeping a list of good spots around {place.area || place.destinationName}</p>
+        {live ? (
+          <>
+            <h1 className="bi-h1">We added {place.name} to our list</h1>
+            <p className="bi-lead">
+              We really like your place, so it&apos;s up. Fix anything that&apos;s off, pick which photos we can use, or ask us to take it down. Totally fine either way, no questions asked. We don&apos;t sell anything or take bookings: we just keep a list of places we like.
+            </p>
+          </>
+        ) : (
+          <>
+            <h1 className="bi-h1">Can we point people to {place.name}?</h1>
+            <p className="bi-lead">
+              Here&apos;s how your page would look. We don&apos;t sell anything or take bookings: we just keep a list of places we like. You decide what we show, and you can ask us to take it down any time.
+            </p>
+          </>
+        )}
       </header>
 
       <article className="place bi-place" aria-label="Your listing, as visitors would see it">
@@ -104,7 +128,7 @@ async function PreviewContent({ params }: { params: PageProps<"/preview/[token]"
           {place.isHiddenGem && <p className="row-tag"><Gem aria-hidden />Hidden gem</p>}
           {place.labels.length > 0 && (
             <ul className="place-labels" aria-label="Tags">
-              {place.labels.map((l) => <li key={l.slug} className="place-label">{l.label}</li>)}
+              {place.labels.map((l) => <li key={l.slug} className="place-label"><TagIcon icon={l.icon} />{l.label}</li>)}
             </ul>
           )}
           {place.description ? <p className="place-desc">{place.description}</p> : <p className="place-desc bi-missing">No description yet. You can suggest one below.</p>}
@@ -121,6 +145,7 @@ async function PreviewContent({ params }: { params: PageProps<"/preview/[token]"
 
       <PreviewDecision
         token={token}
+        kind={preview.kind}
         placeName={place.name}
         autoPublish={preview.autoPublish}
         expiresOn={date(preview.expiresAt)}

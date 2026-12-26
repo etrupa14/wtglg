@@ -175,4 +175,39 @@ describe("Settings → Tags actions", () => {
     expect(ok.ok).toBe(true);
     expect(await groupBy("Edited")).toMatchObject({ slug: `edit-${run}`, categoryIds: [categoryId] });
   });
+
+  it("sets a tag's icon from the registry only, audited; \"\" = No icon; absent leaves it alone", async () => {
+    await createTagGroup({}, form({ label: label("Icons") }));
+    const g = await groupBy("Icons");
+    await createTag({}, form({ groupId: g.id, label: label("Pour") }));
+    const tag = await tagBy("Pour");
+    expect(tag.icon).toBeNull();
+
+    const bad = await renameTag({}, form({ id: tag.id, label: label("Pour"), icon: "not-an-icon" }));
+    expect(bad.fieldErrors?.icon).toMatch(/Pick an icon/);
+    const sneaky = await renameTag({}, form({ id: tag.id, label: label("Pour"), icon: "constructor" }));
+    expect(sneaky.fieldErrors?.icon).toBeTruthy();
+    expect((await tagBy("Pour")).icon).toBeNull();
+
+    revalidateTag.mockClear();
+    expect((await renameTag({}, form({ id: tag.id, label: label("Pour"), icon: "droplet" }))).ok).toBe(true);
+    expect((await tagBy("Pour")).icon).toBe("droplet");
+    expect(revalidateTag).toHaveBeenCalled();
+    const [audit] = await db.select().from(auditLog).where(and(eq(auditLog.entityId, tag.id), eq(auditLog.action, "tag.icon")));
+    expect(audit).toMatchObject({ before: { icon: null }, after: { icon: "droplet" } });
+
+    // Renaming without an icon field keeps the icon.
+    expect((await renameTag({}, form({ id: tag.id, label: label("Pour-over") }))).ok).toBe(true);
+    expect((await tagBy("Pour-over")).icon).toBe("droplet");
+
+    // "No icon" is stored as "" so the seed (which fills only null) leaves the choice alone.
+    expect((await renameTag({}, form({ id: tag.id, label: label("Pour-over"), icon: "" }))).ok).toBe(true);
+    expect((await tagBy("Pour-over")).icon).toBe("");
+    expect(await db.select().from(auditLog).where(and(eq(auditLog.entityId, tag.id), eq(auditLog.action, "tag.icon")))).toHaveLength(2);
+  });
+
+  it("only admins may set icons", async () => {
+    setStaff("moderator");
+    await expect(renameTag({}, form({ id: randomUUID(), label: "x", icon: "coffee" }))).rejects.toThrow("NEXT_NOT_FOUND");
+  });
 });

@@ -1,7 +1,8 @@
 /* wtglg components — copied from the design system (components/bundle.css); every value comes from tokens.css */
 
 *, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; font-family: var(--font-sans); color: var(--ink); background: var(--surface); -webkit-font-smoothing: antialiased; }
+body { margin: 0; font-family: var(--font-sans); color: var(--ink); background: var(--paper); -webkit-font-smoothing: antialiased; }
+body:has(.admin-root) { background: var(--surface-alt); } /* staff screens keep their own ground */
 svg.lucide { flex: none; }
 
 /* ---------- Buttons ---------- */
@@ -94,7 +95,7 @@ svg.lucide { flex: none; }
 .badge-rejected { background: var(--danger-tint); color: var(--danger); }
 
 /* ---------- Photo placeholder (place has no approved photo yet) ---------- */
-.ph { display: grid; place-items: center; width: 100%; height: 100%; background: var(--surface-alt); color: var(--ink-muted); }
+.ph { display: grid; place-items: center; width: 100%; height: 100%; background: var(--paper-alt); color: var(--ink-muted); }
 .ph svg { width: 28px; height: 28px; }
 .ph-blue { background: var(--blue-tint); color: var(--blue); }
 .ph-violet { background: var(--violet-tint); color: var(--violet); }
@@ -300,13 +301,14 @@ svg.lucide { flex: none; }
    Calm layout (v2): one question, then a quiet list.
    ========================================================= */
 .sample-note { background: none; color: var(--ink-muted); padding: var(--space-8) var(--space-4); }
-.app-header { border-bottom: 0; background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(12px); }
+.app-header { border-bottom: 0; background: color-mix(in srgb, var(--paper) 88%, transparent); backdrop-filter: blur(12px); }
 
 /* Home */
-.hero { min-height: calc(100dvh - 64px - 96px); display: flex; flex-direction: column; justify-content: center; gap: var(--space-6); width: 100%; max-width: 600px; margin: 0 auto; padding: var(--space-8) var(--space-4); }
+.hero { min-height: calc(100dvh - var(--hero-header-h, 92px) - 96px); display: flex; flex-direction: column; justify-content: center; gap: var(--space-6); width: 100%; max-width: 600px; margin: 0 auto; padding: var(--space-8) var(--space-4); }
 .hero-title { margin: 0; font: 800 clamp(44px, 12vw, 72px)/1 var(--font-sans); letter-spacing: -0.04em; color: var(--ink); }
 .hero-sub { margin: calc(var(--space-3) * -1) 0 0; color: var(--ink-muted); font: 400 16px/24px var(--font-sans); }
 .where { position: relative; }
+.where-box { position: relative; } /* the suggestion list drops down from the search bar, over the intents */
 .where-field { display: flex; align-items: center; gap: var(--space-3); height: 64px; padding: 0 var(--space-2) 0 var(--space-5); border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--surface-raised); transition: border-color .15s ease; }
 .where-field:focus-within { border-color: var(--ink); outline: 2px solid var(--focus); outline-offset: 2px; }
 .where-field > svg { width: 22px; height: 22px; color: var(--ink-muted); flex: none; }
@@ -315,7 +317,7 @@ svg.lucide { flex: none; }
 .where-go { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-pill); background: var(--ink); color: var(--ink-inverse); cursor: pointer; }
 .where-go svg { width: 20px; height: 20px; }
 .where-go:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.where-list { position: absolute; z-index: 30; top: calc(100% + var(--space-2)); left: 0; right: 0; margin: 0; padding: var(--space-2); list-style: none; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-xl); box-shadow: var(--shadow-float); }
+.where-list { position: absolute; z-index: 30; max-height: min(60vh, 420px); overflow-y: auto; top: calc(100% + var(--space-2)); left: 0; right: 0; margin: 0; padding: var(--space-2); list-style: none; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-xl); box-shadow: var(--shadow-float); }
 .where-option { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); cursor: pointer; }
 .where-option[aria-selected="true"] { background: var(--surface-alt); }
 .where-option-name { font: 600 16px/24px var(--font-sans); color: var(--ink); }
@@ -333,7 +335,7 @@ svg.lucide { flex: none; }
 .results-title { margin: 0; font: 800 clamp(32px, 8vw, 44px)/1.05 var(--font-sans); letter-spacing: -0.03em; color: var(--ink); }
 .results-sub { margin: var(--space-2) 0 0; color: var(--ink-muted); font: 400 16px/24px var(--font-sans); }
 .change { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
-.filters { display: flex; gap: var(--space-2); overflow-x: auto; scrollbar-width: none; margin: 0 calc(var(--space-4) * -1); padding: var(--space-2) var(--space-4); position: sticky; top: 64px; z-index: 10; background: var(--surface); }
+.filters { display: flex; gap: var(--space-2); overflow-x: auto; scrollbar-width: none; margin: 0 calc(var(--space-4) * -1); padding: var(--space-2) var(--space-4); position: sticky; top: 64px; z-index: 10; background: var(--paper); }
 .filters::-webkit-scrollbar { display: none; }
 .filter { flex: none; height: 36px; display: inline-flex; align-items: center; padding: 0 var(--space-4); border-radius: var(--radius-pill); border: 1px solid var(--border); background: transparent; color: var(--ink-muted); font: 600 14px/20px var(--font-sans); text-decoration: none; white-space: nowrap; }
 .filter:hover { color: var(--ink); border-color: var(--border-strong); }
@@ -359,7 +361,7 @@ svg.lucide { flex: none; }
 .row-tag svg { width: 12px; height: 12px; }
 /* Place tags (Parking, Intimate, ...) on the place page */
 .place-labels { list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0 0; padding: 0; }
-.place-label { display: inline-flex; align-items: center; height: 28px; padding: 0 var(--space-3); border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--surface-alt); color: var(--ink); font: 600 13px/16px var(--font-sans); }
+.place-label { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 var(--space-3); border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--paper-alt); color: var(--ink); font: 600 13px/16px var(--font-sans); }
 .add { width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-pill); border: 1px solid var(--border-strong); background: transparent; color: var(--ink); cursor: pointer; transition: background-color .15s ease; }
 .add svg { width: 18px; height: 18px; }
 .add:hover { background: var(--surface-alt); }
@@ -463,10 +465,10 @@ svg.lucide { flex: none; }
 }
 
 /* City page: category row, then a quieter row of tag chips (Good for, Vibe, the category's own). One sticky bar. */
-.filter-bar { position: sticky; top: 64px; z-index: 10; margin: 0 calc(var(--space-4) * -1); padding: 0 var(--space-4); background: var(--surface); }
+.filter-bar { position: sticky; top: 64px; z-index: 10; margin: 0 calc(var(--space-4) * -1); padding: 0 var(--space-4); background: var(--paper); }
 .filter-bar .filters { position: static; margin: 0 calc(var(--space-4) * -1); background: transparent; }
 .filters-tags { padding-top: 0; }
-.filter-tag { height: 32px; padding: 0 var(--space-3); border-color: transparent; background: var(--surface-alt); font-weight: 500; font-size: 13px; }
+.filter-tag { height: 32px; padding: 0 var(--space-3); border-color: transparent; background: var(--paper-alt); font-weight: 500; font-size: 13px; }
 .filter-tag[aria-current="true"] { background: var(--blue-tint); border-color: var(--blue); color: var(--blue); }
 
 /* Author verified: first highlight on the place page and on cards */
@@ -475,3 +477,16 @@ svg.lucide { flex: none; }
 .verified-badge strong { display: block; font: 700 14px/20px var(--font-sans); }
 .verified-when { display: block; font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
 .pcard-verified svg { color: var(--success); }
+
+/* Tag icons: 16px before the label on every chip (place page, city filters, editor). They take the chip's text colour,
+   so selected and unselected states (light and dark) follow the chip. */
+.tag-icon { width: 16px; height: 16px; flex: none; }
+.place-label .tag-icon { color: var(--ink-muted); }
+.filter-tag { gap: 6px; }
+
+/* Owner verified: the business checked the page. A store in blue, apart from the green check of Author verified. */
+.owner-badge { display: flex; align-items: flex-start; gap: var(--space-2); margin: var(--space-3) 0 0; color: var(--ink); }
+.owner-badge > svg { width: 20px; height: 20px; flex: none; margin-top: 1px; color: var(--blue); }
+.owner-badge strong { display: block; font: 700 14px/20px var(--font-sans); }
+.pcard-owner { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; color: var(--blue); font: 600 13px/18px var(--font-sans); }
+.pcard-owner svg { width: 14px; height: 14px; flex: none; }

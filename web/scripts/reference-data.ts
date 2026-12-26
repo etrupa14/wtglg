@@ -1,5 +1,5 @@
 /**
- * Reference data every environment needs: the Philippine destinations, the place categories and the place tags.
+ * Reference data every environment needs: the destinations, the place categories and the place tags.
  * Loaded by `npm run db:seed` (production-safe, insert-only). Imports are type-only or tiny so the
  * migrate image can run the seed without the rest of the app.
  *
@@ -48,11 +48,12 @@ const cities: City[] = [
 export const destinations: Destination[] = cities.map(({ lat, lng, ...c }) => ({ ...c, kind: "city", center: { lat, lng }, isActive: true }));
 
 /**
- * Place tags, the "purist" taxonomy (decision 2026-12-26): who the place is for, how it feels, practical facts, price,
- * and per category the details a connoisseur looks for (is the coffee roasted in-house or a chain?).
- * Groups in display order; tags in order within their group. Slugs are stable forever; labels can be renamed in
- * Settings → Tags. `categories` = category slugs the group applies to (absent = every category).
- * `alsoIn` = other groups the same tag shows under (one "Chain" tag for Café and Food). Insert-only by slug.
+ * Place tags, the "purist" taxonomy (decisions 2026-12-26): who the place is for, how it feels, practical facts, price,
+ * and per category the details a connoisseur looks for (is the coffee roasted in-house or a chain? lights at night on
+ * the court? an ukay or a local brand?). Groups in display order; tags in order within their group. Slugs are stable
+ * forever; labels and icons can be changed in Settings → Tags. `categories` = category slugs the group applies to
+ * (absent = every category). `alsoIn` = other groups the same tag shows under. `icon` = a key of the tag icon registry
+ * (src/lib/tag-icons.ts), filled only where a tag has none. Insert-only by slug.
  */
 export type ReferenceTagGroup = {
   slug: string;
@@ -60,7 +61,7 @@ export type ReferenceTagGroup = {
   /** Pick one (segmented control). */
   single?: boolean;
   categories?: string[];
-  tags: { slug: string; label: string; alsoIn?: string[]; sortOrder?: number }[];
+  tags: { slug: string; label: string; icon?: string; alsoIn?: string[]; sortOrder?: number }[];
 };
 
 export const tagGroups: ReferenceTagGroup[] = [
@@ -68,43 +69,44 @@ export const tagGroups: ReferenceTagGroup[] = [
     slug: "good-for",
     label: "Good for",
     tags: [
-      { slug: "date-night", label: "Date night" },
-      { slug: "solo", label: "Solo" },
-      { slug: "barkada", label: "Barkada" },
-      { slug: "family-with-kids", label: "Family with kids" },
-      { slug: "work-study", label: "Work / study" },
-      { slug: "pet-friendly", label: "Pets welcome" },
+      { slug: "date-night", label: "Date night", icon: "heart" },
+      { slug: "solo", label: "Solo", icon: "user" },
+      { slug: "barkada", label: "Barkada", icon: "users" },
+      { slug: "family-with-kids", label: "Family with kids", icon: "baby" },
+      { slug: "work-study", label: "Work / study", icon: "laptop" },
+      { slug: "pet-friendly", label: "Pets welcome", icon: "paw-print" },
     ],
   },
   {
     slug: "vibe",
     label: "Vibe",
     tags: [
-      { slug: "intimate", label: "Intimate" },
-      { slug: "cozy", label: "Cozy" },
-      { slug: "quiet", label: "Quiet" },
-      { slug: "lively", label: "Lively" },
-      { slug: "playful", label: "Playful" },
-      { slug: "aesthetic", label: "Aesthetic / photo spot" },
-      { slug: "hole-in-the-wall", label: "Hole-in-the-wall" },
-      { slug: "local-favourite", label: "Local favourite" },
+      { slug: "intimate", label: "Intimate", icon: "lamp" },
+      { slug: "cozy", label: "Cozy", icon: "armchair" },
+      { slug: "quiet", label: "Quiet", icon: "volume-x" },
+      { slug: "lively", label: "Lively", icon: "party-popper" },
+      { slug: "playful", label: "Playful", icon: "dices" },
+      { slug: "aesthetic", label: "Aesthetic / photo spot", icon: "camera" },
+      { slug: "hole-in-the-wall", label: "Hole-in-the-wall", icon: "door-open" },
+      { slug: "local-favourite", label: "Local favourite", icon: "heart-handshake" },
     ],
   },
   {
     slug: "practical",
     label: "Practical",
     tags: [
-      { slug: "parking", label: "Parking" },
-      { slug: "aircon", label: "Aircon" },
-      { slug: "wifi", label: "Wi-Fi" },
-      { slug: "power-outlets", label: "Power outlets" },
-      { slug: "open-late", label: "Open late" },
-      { slug: "cash-only", label: "Cash only" },
-      { slug: "reservations", label: "Reservations" },
-      { slug: "wheelchair-access", label: "Wheelchair access" },
+      { slug: "parking", label: "Parking", icon: "square-parking" },
+      { slug: "aircon", label: "Aircon", icon: "snowflake" },
+      { slug: "wifi", label: "Wi-Fi", icon: "wifi" },
+      { slug: "power-outlets", label: "Power outlets", icon: "plug-zap" },
+      { slug: "open-late", label: "Open late", icon: "moon" },
+      { slug: "cash-only", label: "Cash only", icon: "banknote" },
+      { slug: "reservations", label: "Reservations", icon: "calendar-check" },
+      { slug: "wheelchair-access", label: "Wheelchair access", icon: "accessibility" },
     ],
   },
   {
+    // No icons: the ₱ marks are the icon.
     slug: "price",
     label: "Price",
     single: true,
@@ -117,18 +119,18 @@ export const tagGroups: ReferenceTagGroup[] = [
   {
     slug: "coffee-craft",
     label: "Coffee & craft",
-    categories: ["cafe"],
+    categories: ["food"],
     tags: [
-      { slug: "specialty-coffee", label: "Specialty coffee" },
-      { slug: "roasts-in-house", label: "Roasts in-house" },
-      { slug: "single-origin", label: "Single origin" },
-      { slug: "pour-over", label: "Pour-over / filter" },
-      { slug: "espresso-bar", label: "Espresso bar" },
-      { slug: "local-beans", label: "Local beans" },
-      { slug: "matcha-tea", label: "Matcha & tea" },
-      { slug: "baked-in-house", label: "Baked in-house" },
-      // Last wherever it shows (here and in Kitchen).
-      { slug: "chain", label: "Chain", alsoIn: ["kitchen"], sortOrder: 99 },
+      { slug: "specialty-coffee", label: "Specialty coffee", icon: "coffee" },
+      { slug: "roasts-in-house", label: "Roasts in-house", icon: "flame" },
+      { slug: "single-origin", label: "Single origin", icon: "map-pin" },
+      { slug: "pour-over", label: "Pour-over / filter", icon: "droplet" },
+      { slug: "espresso-bar", label: "Espresso bar", icon: "gauge" },
+      { slug: "local-beans", label: "Local beans", icon: "sprout" },
+      { slug: "matcha-tea", label: "Matcha & tea", icon: "leaf" },
+      { slug: "baked-in-house", label: "Baked in-house", icon: "croissant" },
+      // Last in the group. Coffee & craft and Kitchen are both Food now, so it lives here only (no alsoIn).
+      { slug: "chain", label: "Chain", icon: "link", sortOrder: 99 },
     ],
   },
   {
@@ -136,60 +138,130 @@ export const tagGroups: ReferenceTagGroup[] = [
     label: "Kitchen",
     categories: ["food"],
     tags: [
-      { slug: "homegrown", label: "Homegrown / family-run" },
-      { slug: "chef-driven", label: "Chef-driven" },
-      { slug: "filipino-heritage", label: "Filipino heritage" },
-      { slug: "regional-specialty", label: "Regional specialty" },
-      { slug: "street-food", label: "Street food" },
-      { slug: "farm-to-table", label: "Farm-to-table" },
-      { slug: "vegetarian-friendly", label: "Vegetarian-friendly" },
-      { slug: "halal", label: "Halal" },
-      { slug: "eat-all-you-can", label: "Eat-all-you-can" },
+      { slug: "homegrown", label: "Homegrown / family-run", icon: "house" },
+      { slug: "chef-driven", label: "Chef-driven", icon: "chef-hat" },
+      { slug: "filipino-heritage", label: "Filipino heritage", icon: "soup" },
+      { slug: "regional-specialty", label: "Regional specialty", icon: "map" },
+      { slug: "street-food", label: "Street food", icon: "drumstick" },
+      { slug: "farm-to-table", label: "Farm-to-table", icon: "wheat" },
+      { slug: "vegetarian-friendly", label: "Vegetarian-friendly", icon: "salad" },
+      { slug: "halal", label: "Halal", icon: "moon-star" },
+      { slug: "eat-all-you-can", label: "Eat-all-you-can", icon: "utensils-crossed" },
     ],
   },
   {
     slug: "drinks",
     label: "Drinks",
-    categories: ["bar"],
+    categories: ["food", "events"],
     tags: [
-      { slug: "craft-cocktails", label: "Craft cocktails" },
-      { slug: "craft-beer", label: "Craft beer" },
-      { slug: "natural-wine", label: "Natural wine" },
-      { slug: "speakeasy", label: "Speakeasy" },
-      { slug: "live-music", label: "Live music" },
-      { slug: "rooftop", label: "Rooftop" },
-      { slug: "videoke", label: "Videoke" },
+      { slug: "craft-cocktails", label: "Craft cocktails", icon: "martini" },
+      { slug: "craft-beer", label: "Craft beer", icon: "beer" },
+      { slug: "natural-wine", label: "Natural wine", icon: "grape" },
+      { slug: "speakeasy", label: "Speakeasy", icon: "key-round" },
+      { slug: "live-music", label: "Live music", icon: "music" },
+      { slug: "rooftop", label: "Rooftop", icon: "building-2" },
+      { slug: "videoke", label: "Videoke", icon: "mic-vocal" },
     ],
   },
   {
-    slug: "outdoors",
-    label: "Outdoors",
-    categories: ["beach", "nature", "tour", "viewpoint"],
+    // Pickleball is left out on purpose (owner's taste); admins can add it in Settings → Tags.
+    slug: "sport",
+    label: "Sport",
+    categories: ["sports"],
     tags: [
-      { slug: "uncrowded", label: "Uncrowded" },
-      { slug: "snorkelling", label: "Snorkelling" },
-      { slug: "surf", label: "Surf" },
-      { slug: "sunset-view", label: "Sunset view" },
-      { slug: "camping", label: "Camping" },
-      { slug: "hike-required", label: "Hike required" },
-      { slug: "entrance-fee", label: "Entrance fee" },
-      { slug: "boat-access-only", label: "Boat access only" },
+      { slug: "basketball", label: "Basketball", icon: "basketball" },
+      { slug: "badminton", label: "Badminton", icon: "shuttlecock" },
+      { slug: "volleyball", label: "Volleyball", icon: "volleyball" },
+      { slug: "tennis", label: "Tennis", icon: "tennis-ball" },
+      { slug: "futsal-football", label: "Futsal / football", icon: "football" },
+      { slug: "boxing-muay-thai", label: "Boxing / Muay Thai", icon: "boxing-glove" },
+      { slug: "climbing", label: "Climbing", icon: "mountain" },
+      { slug: "weights-gym-floor", label: "Weights / gym floor", icon: "dumbbell" },
+      { slug: "functional-training", label: "Functional / CrossFit-style", icon: "biceps-flexed" },
+      { slug: "swimming", label: "Swimming", icon: "person-swimming" },
+      { slug: "running-track", label: "Running track", icon: "person-running" },
     ],
   },
   {
-    slug: "stay-type",
-    label: "Stay type",
-    categories: ["stay"],
+    slug: "court-gym",
+    label: "Court & gym",
+    categories: ["sports"],
     tags: [
-      { slug: "boutique", label: "Boutique" },
-      { slug: "homestay", label: "Homestay" },
-      { slug: "hostel", label: "Hostel" },
-      { slug: "glamping", label: "Glamping" },
-      { slug: "beachfront", label: "Beachfront" },
-      { slug: "eco-stay", label: "Eco-stay" },
+      { slug: "indoor", label: "Indoor", icon: "warehouse" },
+      { slug: "covered-outdoor", label: "Covered outdoor", icon: "umbrella" },
+      { slug: "lights-at-night", label: "Lights at night", icon: "lightbulb" },
+      { slug: "hourly-court-rental", label: "Hourly court rental", icon: "hourglass" },
+      { slug: "walk-ins-welcome", label: "Walk-ins welcome", icon: "footprints" },
+      { slug: "day-pass", label: "Day pass", icon: "calendar-clock" },
+      { slug: "members-only", label: "Members only", icon: "user-check" },
+      { slug: "coaches-trainers", label: "Coaches / trainers", icon: "whistle" },
+      { slug: "showers", label: "Showers", icon: "shower-head" },
+      { slug: "lockers", label: "Lockers", icon: "lock" },
+      { slug: "equipment-rental", label: "Equipment rental", icon: "package" },
+    ],
+  },
+  {
+    slug: "style",
+    label: "Style",
+    categories: ["clothing"],
+    tags: [
+      { slug: "streetwear", label: "Streetwear", icon: "shirt" },
+      { slug: "thrift-ukay-ukay", label: "Thrift / ukay-ukay", icon: "recycle" },
+      { slug: "vintage", label: "Vintage", icon: "clock" },
+      { slug: "local-brand", label: "Local brand", icon: "tag" },
+      { slug: "sneakers", label: "Sneakers", icon: "sport-shoe" },
+      { slug: "limited-drops", label: "Limited drops", icon: "sparkles" },
+      { slug: "tailor-made", label: "Tailor-made", icon: "scissors" },
+      { slug: "workwear", label: "Workwear", icon: "hard-hat" },
+    ],
+  },
+  {
+    slug: "shop",
+    label: "Shop",
+    categories: ["clothing"],
+    tags: [
+      { slug: "fitting-room", label: "Fitting room", icon: "door-closed" },
+      { slug: "alterations", label: "Alterations", icon: "ruler" },
+      { slug: "plus-sizes", label: "Plus sizes", icon: "circle-plus" },
+      { slug: "sells-online", label: "Sells online too", icon: "globe" },
+    ],
+  },
+  {
+    slug: "sound",
+    label: "Sound",
+    categories: ["events"],
+    tags: [
+      { slug: "indie-alternative", label: "Indie / alternative", icon: "guitar" },
+      { slug: "rock-punk", label: "Rock / punk", icon: "zap" },
+      { slug: "hip-hop-rap", label: "Hip-hop / rap", icon: "mic" },
+      { slug: "jazz", label: "Jazz", icon: "piano" },
+      { slug: "electronic", label: "Electronic", icon: "disc-3" },
+      { slug: "acoustic-opm", label: "Acoustic / OPM", icon: "radio" },
+      { slug: "open-mic", label: "Open mic", icon: "mic-vocal" },
+    ],
+  },
+  {
+    slug: "venue",
+    label: "Venue",
+    categories: ["events"],
+    tags: [
+      { slug: "intimate-room", label: "Small & sweaty", icon: "flame" },
+      { slug: "standing-room", label: "Standing room", icon: "person-standing" },
+      { slug: "seated", label: "Seated", icon: "sofa" },
+      { slug: "cover-charge", label: "Cover charge", icon: "ticket" },
+      { slug: "free-entry", label: "Free entry", icon: "ticket-check" },
+      { slug: "all-ages", label: "All ages", icon: "users-round" },
+      { slug: "eighteen-plus", label: "18+", icon: "id-card" },
+      { slug: "full-bar", label: "Full bar", icon: "wine" },
+      { slug: "gig-calendar-online", label: "Gig calendar online", icon: "calendar-days" },
     ],
   },
 ];
+
+/** Categories retired on 2026-12-26 (café, bar, beach, ...): their places moved to Food (migration 0010). */
+export const legacyCategories = {
+  remap: Object.fromEntries(["cafe", "bar", "beach", "viewpoint", "nature", "tour", "sights", "stay", "shopping"].map((slug) => [slug, "food"])) as Record<string, string>,
+};
 
 /**
  * The first tag list (Amenities: parking, pet-friendly · Vibe: intimate, community · Size: small, commercial), replaced on

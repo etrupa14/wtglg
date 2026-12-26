@@ -6,19 +6,21 @@ import { requireCan, requireStaff, type Staff } from "@/lib/auth/session";
 import { destinationIdOfPhoto, reprocessPhoto, updatePhotoDetails } from "@/lib/photos/admin";
 import { PhotoIntakeError, setCoverPhoto, setPhotoStatus } from "@/lib/photos/intake";
 import { failed, invalid, type ActionState } from "../../_lib/form";
+import { adminPlacePath } from "@/lib/places/admin-path";
+import { PHOTO_SOURCES } from "@/lib/photos/source";
 
 const uuid = z.uuid();
 
-function refresh(placeId?: string) {
+async function refresh(placeId?: string) {
   revalidatePath("/admin/photos");
-  if (placeId) revalidatePath(`/admin/places/${placeId}/photos`);
+  if (placeId) revalidatePath(await adminPlacePath(placeId, "/photos"));
 }
 
 /** Run a moderation call; PhotoIntakeError becomes a message on the form, anything else is a real error. */
 async function run(formData: FormData, work: () => Promise<string>): Promise<ActionState> {
   try {
     const message = await work();
-    refresh(String(formData.get("placeId") ?? "") || undefined);
+    await refresh(String(formData.get("placeId") ?? "") || undefined);
     return { ok: true, message };
   } catch (err) {
     if (err instanceof PhotoIntakeError) return failed(err.message, formData);
@@ -68,6 +70,7 @@ const detailsSchema = z.object({
   caption: z.string().trim().max(300, "Keep it under 300 characters."),
   credit: z.string().trim().max(200, "Keep it under 200 characters."),
   sourceUrl: z.union([z.literal(""), z.url({ protocol: /^https?$/, error: "Use a link starting with http:// or https://." }).max(2000)]),
+  source: z.union([z.literal(""), z.enum(PHOTO_SOURCES, { error: "Pick where it's from." })]).optional(),
 });
 
 export async function savePhotoDetails(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -79,10 +82,12 @@ export async function savePhotoDetails(_prev: ActionState, formData: FormData): 
     caption: formData.get("caption") ?? "",
     credit: formData.get("credit") ?? "",
     sourceUrl: formData.get("sourceUrl") ?? "",
+    // Only forms that show the source picker send it; absent = unchanged.
+    source: formData.has("source") ? String(formData.get("source") ?? "") : undefined,
   });
   if (!parsed.success) return invalid(parsed.error, formData);
   return run(formData, async () => {
-    await updatePhotoDetails(photoId, parsed.data, staff); // checks place.edit / photo.approve for this destination
+    await updatePhotoDetails(photoId, { ...parsed.data, checklistConfirmed: formData.get("checklistConfirmed") === "on" }, staff); // checks place.edit / photo.approve for this destination
     return "Saved.";
   });
 }

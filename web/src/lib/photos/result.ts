@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { PhotoIntakeError } from "./intake";
+import { PHOTO_SOURCES } from "./source";
 import type { PhotoErrorCode, UploadRequestInput } from "@/components/photos/types";
 
 /** Turn anything thrown by the intake functions into a result the browser can show. Unknown errors are logged, not leaked. */
@@ -20,6 +21,9 @@ const inputSchema = z.object({
   sizeBytes: z.number(),
   caption: z.string().max(1000).optional(),
   credit: z.string().max(1000).optional(),
+  source: z.enum(PHOTO_SOURCES).optional(),
+  sourceUrl: z.string().max(3000).optional(),
+  checklistConfirmed: z.boolean().optional(),
   rightsConfirmed: z.boolean(),
   publishWhenReady: z.boolean().optional(),
 });
@@ -27,10 +31,14 @@ const inputSchema = z.object({
 export function parseUploadInput(raw: unknown, opts: { allowCredit: boolean; allowPublish?: boolean }): UploadRequestInput | null {
   const parsed = inputSchema.safeParse(raw);
   if (!parsed.success) return null;
-  const { credit, publishWhenReady, ...rest } = parsed.data;
+  const { credit, publishWhenReady, source, sourceUrl, checklistConfirmed, ...rest } = parsed.data;
   return {
     ...rest,
     ...(opts.allowCredit && credit ? { credit } : {}),
+    // Staff only (same trust as credit): where it came from, the link to the post, the checklist tick.
+    ...(opts.allowCredit && source ? { source } : {}),
+    ...(opts.allowCredit && sourceUrl?.trim() ? { sourceUrl: sourceUrl.trim() } : {}),
+    ...(opts.allowCredit && checklistConfirmed ? { checklistConfirmed: true } : {}),
     // Staff only; intake still checks photo.approve for the place's destination.
     ...(opts.allowPublish && publishWhenReady ? { publishWhenReady: true } : {}),
   };

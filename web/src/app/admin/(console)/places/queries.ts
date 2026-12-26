@@ -1,10 +1,11 @@
 import "server-only";
 import { and, asc, count, desc, eq, ilike, inArray, ne, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLog, categories, destinations, photos, placeIdentifiers, planItems, places, slugRedirects, user } from "@/db/schema";
+import { auditLog, businessInvites, categories, destinations, photos, neighbourhoods, placeIdentifiers, planItems, places, seoPlaceScores, slugRedirects, user } from "@/db/schema";
 import type { Staff } from "@/lib/auth/session";
 import { can } from "@/lib/permissions";
 import { photoSrc } from "@/lib/photos/url";
+import { suggestedNeighbourhoods } from "@/lib/neighbourhoods/suggestions";
 import { listTagGroups, placeTagSlugs } from "@/lib/places";
 import type { TagGroupOption } from "./PlaceFields";
 import type { z } from "zod";
@@ -26,7 +27,7 @@ export async function allTagGroups(): Promise<TagGroupOption[]> {
   const groups = await listTagGroups(db, { activeOnly: true });
   return groups
     .filter((g) => g.tags.length > 0)
-    .map((g) => ({ slug: g.slug, label: g.label, single: g.single, categoryIds: g.categoryIds, tags: g.tags.map((t) => ({ slug: t.slug, label: t.label })) }));
+    .map((g) => ({ slug: g.slug, label: g.label, single: g.single, categoryIds: g.categoryIds, tags: g.tags.map((t) => ({ slug: t.slug, label: t.label, icon: t.icon })) }));
 }
 
 export const allCategories = () => db.select({ id: categories.id, name: categories.name }).from(categories).orderBy(asc(categories.sortOrder), asc(categories.name));
@@ -48,9 +49,12 @@ export async function listPlaceRows(filters: z.infer<typeof listFilterSchema>, d
     .select({
       id: places.id,
       name: places.name,
+      slug: places.slug,
       status: places.status,
       area: places.area,
       updatedAt: places.updatedAt,
+      destinationSlug: destinations.slug,
+      seoScore: seoPlaceScores.score,
       destinationId: places.destinationId,
       destinationName: destinations.name,
       categoryName: categories.name,
@@ -58,6 +62,7 @@ export async function listPlaceRows(filters: z.infer<typeof listFilterSchema>, d
     .from(places)
     .innerJoin(destinations, eq(destinations.id, places.destinationId))
     .innerJoin(categories, eq(categories.id, places.categoryId))
+    .leftJoin(seoPlaceScores, eq(seoPlaceScores.placeId, places.id))
     .where(where)
     .orderBy(desc(places.updatedAt), desc(places.id))
     .limit(PAGE_SIZE)
@@ -112,16 +117,30 @@ export async function getPlaceDetail(id: string) {
     db.select({ n: count() }).from(planItems).where(eq(planItems.placeId, id)),
     db.select({ oldSlug: slugRedirects.oldSlug }).from(slugRedirects).where(eq(slugRedirects.placeId, id)),
     row.place.mergedIntoId
-      ? db.select({ id: places.id, name: places.name }).from(places).where(eq(places.id, row.place.mergedIntoId)).limit(1)
+      ? db
+          .select({ id: places.id, name: places.name, slug: places.slug, citySlug: destinations.slug })
+          .from(places)
+          .innerJoin(destinations, eq(destinations.id, places.destinationId))
+          .where(eq(places.id, row.place.mergedIntoId))
+          .limit(1)
       : Promise.resolve([]),
     placeTagSlugs(db, id),
   ]);
   const verifiedBy = row.place.verifiedById
     ? ((await db.select({ name: user.name }).from(user).where(eq(user.id, row.place.verifiedById)).limit(1))[0]?.name ?? null)
     : null;
+  // Owner verified: who answered the invite that verified it (name and role only; contact details stay on the invite).
+  const ownerInvite = row.place.ownerVerifiedInviteId
+    ? ((await db
+        .select({ name: businessInvites.responderName, role: businessInvites.responderRole })
+        .from(businessInvites)
+        .where(eq(businessInvites.id, row.place.ownerVerifiedInviteId))
+        .limit(1))[0] ?? null)
+    : null;
   return {
     ...row,
     verifiedByName: verifiedBy,
+    ownerVerifiedBy: ownerInvite ? { name: ownerInvite.name, role: ownerInvite.role } : null,
     tagSlugs,
     identifiers,
     history,
@@ -151,4 +170,24 @@ export async function destinationsWithPlaces(ids: string[]): Promise<string[]> {
   if (!ids.length) return [];
   const rows = await db.selectDistinct({ id: places.destinationId }).from(places).where(and(inArray(places.destinationId, ids), ne(places.status, "merged")));
   return rows.map((r) => r.id);
+}
+
+/** The editor's neighbourhood picker: each city's neighbourhoods (A-Z) and where this staff member may add one. */
+export async function neighbourhoodPickerData(staff: Staff, destinationIds: string[]) {
+  const rows = destinationIds.length
+    ? await db
+        .select({ id: neighbourhoods.id, name: neighbourhoods.name, aliases: neighbourhoods.aliases, destinationId: neighbourhoods.destinationId })
+        .from(neighbourhoods)
+        .where(inArray(neighbourhoods.destinationId, destinationIds))
+        .orderBy(asc(neighbourhoods.name))
+    : [];
+  const byCity: Record<string, { id: string; name: string; aliases: string[] }[]> = {};
+  for (const r of rows) (byCity[r.destinationId] ??= []).push({ id: r.id, name: r.name, aliases: r.aliases });
+  const neighbourhoodCities = destinationIds.filter((id) => can(staff, "neighbourhood.manage", { destinationId: id }));
+  // Well-known names not added yet, only where this staff member may add them.
+  const cities = neighbourhoodCities.length
+    ? await db.select({ id: destinations.id, slug: destinations.slug }).from(destinations).where(inArray(destinations.id, neighbourhoodCities))
+    : [];
+  const neighbourhoodSuggestions = Object.fromEntries(cities.map((c) => [c.id, suggestedNeighbourhoods(c.slug, byCity[c.id] ?? [])]));
+  return { neighbourhoods: byCity, neighbourhoodCities, neighbourhoodSuggestions };
 }

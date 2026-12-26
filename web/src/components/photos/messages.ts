@@ -13,6 +13,7 @@ const MESSAGES: Record<PhotoErrorCode, string> = {
   not_processed: "That photo is still being prepared. Try again in a moment.",
   place_unavailable: "This place isn't taking photos any more.",
   forbidden: "You don't have permission to add photos here.",
+  checklist_required: "Tick \u201cI checked this\u201d first: it's needed for photos from the business's socials or website.",
   rate_limited: "You've sent a lot of photos recently. Please try again a little later.",
   unexpected: "Something went wrong on our side. Please try again.",
 };

@@ -143,3 +143,6 @@
 .pf-toggle-off { cursor: default; }
 .pf-toggle-off .pf-toggle-title, .pf-toggle-off .pf-switch { opacity: .55; }
 .pf-switch:disabled { cursor: not-allowed; }
+.pf-tag-check { margin-left: -2px; }
+.pf-owner-icon { width: 18px; height: 18px; color: var(--blue); }
+.pf-owner { color: var(--blue); font: 500 13px/18px var(--font-sans); }

@@ -15,13 +15,14 @@ vi.mock("@/lib/storage", async (importOriginal) => {
     headObject: vi.fn(async () => ({ size: 1000, contentType: "image/webp" })),
   };
 });
-vi.mock("@/lib/jobs", () => ({ enqueuePhotoProcessing: vi.fn(async () => {}) }));
+vi.mock("@/lib/jobs", () => ({ enqueuePhotoProcessing: vi.fn(async () => {}), enqueueSeoRefresh: vi.fn(async () => {}) }));
 
 import { db } from "@/db";
 import { auditLog, businessInvitePhotos, businessInvites, categories, destinations, guests, photoPermissions, photos, places, submissions, user } from "@/db/schema";
 import type { StaffActor } from "@/lib/permissions";
 import { listReview, reviewCount } from "@/lib/review";
 import { copyObject, createUploadUrl } from "@/lib/storage";
+import { enqueueSeoRefresh } from "@/lib/jobs";
 import {
   INVITE_TTL_DAYS,
   InviteError,
@@ -39,6 +40,7 @@ import {
 import { inviteAttentionCount, listInviteAttention } from "./attention";
 import { hashToken, isTokenShaped, sameDigest } from "./token";
 import { messengerUrl } from "./messages";
+import { isSeoPermittedPhoto } from "@/lib/seo/photo-rights";
 
 const run = randomUUID().slice(0, 8);
 const adminId = `bi-admin-${run}`;
@@ -145,8 +147,10 @@ describe("tokens", () => {
     expect(row.tokenHash).toBe(hashToken(token));
     expect(row.tokenHash).not.toContain(token);
     expect(JSON.stringify(row)).not.toContain(token);
-    expect(created.messages.en).toContain(created.link);
-    expect(created.messages.fil).toContain(created.link);
+    expect(created.kind).toBe("ask_first");
+    expect(row.kind).toBe("ask_first");
+    expect(created.messages.body).toContain(created.link);
+    expect(created.messages.body).toContain("nothing's public yet");
     expect((await getPreview(token)).state).toBe("open");
   });
 
@@ -264,6 +268,33 @@ describe("answering", () => {
     await expect(respond(token, { decision: "decline", ...who })).rejects.toMatchObject({ code: "answered" });
   });
 
+  it("approve: photos staff took from the business's socials or website become usable for search (business_consent)", async () => {
+    const place = await makePlace("Upgrade Cafe");
+    const fb = await makePhoto(place.id, { credit: "Upgrade Cafe on Facebook" });
+    const site = await makePhoto(place.id, { credit: "Upgrade Cafe website" });
+    const skipped = await makePhoto(place.id, { credit: "Upgrade Cafe on Instagram" });
+    await db.update(photos).set({ source: "facebook" }).where(eq(photos.id, fb));
+    await db.update(photos).set({ source: "website" }).where(eq(photos.id, site));
+    await db.update(photos).set({ source: "instagram" }).where(eq(photos.id, skipped));
+    const permitted = async (id: string) => {
+      const [p] = await db.select().from(photos).where(eq(photos.id, id));
+      const [perm] = await db.select().from(photoPermissions).where(eq(photoPermissions.photoId, id));
+      return isSeoPermittedPhoto({ permission: perm?.permission ?? null, source: p.source, submittedByStaff: Boolean(p.submittedByStaffId), sourceUrl: p.sourceUrl, credit: p.credit });
+    };
+    expect([await permitted(fb), await permitted(site), await permitted(skipped)]).toEqual([false, false, false]);
+    vi.mocked(enqueueSeoRefresh).mockClear();
+
+    const created = await createInvite(admin, place.id, { baseUrl: BASE, photoIds: [fb, site, skipped] });
+    await respond(tokenOf(created.link), { decision: "approve", ...who, photos: { [fb]: true, [site]: true, [skipped]: false } });
+
+    // The owner's yes upgrades the ticked ones through the existing grant; the source and credit stay as staff set them.
+    expect([await permitted(fb), await permitted(site), await permitted(skipped)]).toEqual([true, true, false]);
+    const [after] = await db.select().from(photos).where(eq(photos.id, fb));
+    expect(after).toMatchObject({ source: "facebook", credit: "Upgrade Cafe on Facebook" });
+    // The permission change refreshes SEO (scores, pages, share images).
+    expect(enqueueSeoRefresh).toHaveBeenCalledWith({ placeIds: [place.id] });
+  });
+
   it("approve: an unexpected failure in a follow-up step keeps the answer, flags staff, and the business still gets success", async () => {
     const place = await makePlace("Followup Cafe");
     const photo = await makePhoto(place.id);
@@ -375,8 +406,10 @@ describe("answering", () => {
   });
 
   it("decline: a public place is hidden and staff are warned", async () => {
-    const place = await makePlace("Decline Cafe", { status: "approved" });
+    // Asked first, then staff published the facts while waiting for an answer.
+    const place = await makePlace("Decline Cafe");
     const created = await createInvite(admin, place.id, { baseUrl: BASE });
+    await db.update(places).set({ status: "approved", publishedAt: new Date() }).where(eq(places.id, place.id));
     const result = await respond(tokenOf(created.link), { decision: "decline", ...who, note: "We're private events only" });
     expect(result).toMatchObject({ decision: "decline", staffReview: true });
     const [after] = await db.select().from(places).where(eq(places.id, place.id));
@@ -423,7 +456,7 @@ describe("business photo uploads", () => {
 
     const req = await requestBusinessPhotoUpload(token, { contentType: "image/jpeg", sizeBytes: 1000, rightsConfirmed: true }, guestId);
     const [photo] = await db.select().from(photos).where(eq(photos.id, req.photoId));
-    expect(photo).toMatchObject({ placeId: place.id, status: "pending", credit: "Upload Cafe", submittedByGuestId: guestId });
+    expect(photo).toMatchObject({ placeId: place.id, status: "pending", credit: "Upload Cafe", source: "owner_sent", submittedByGuestId: guestId });
     const [perm] = await db.select().from(photoPermissions).where(eq(photoPermissions.photoId, req.photoId));
     expect(perm).toMatchObject({ permission: "business_consent", inviteId: created.id });
 
@@ -464,5 +497,132 @@ describe("business photo uploads", () => {
     }
     expect(codes.filter((c) => c === "ok")).toHaveLength(LIMITS.uploadsPerTokenPerDay);
     expect(codes.at(-1)).toBe("rate_limited");
+  });
+});
+
+describe("scenarios: Ask first and Already published", () => {
+  const placeRow = async (id: string) => (await db.select().from(places).where(eq(places.id, id)))[0];
+  const actionsOf = async (id: string) => (await db.select({ a: auditLog.action, actorType: auditLog.actorType }).from(auditLog).where(eq(auditLog.entityId, id)));
+
+  it("Already published is only for live places; Ask first only for places that aren't live", async () => {
+    const pending = await makePlace("Not Live Cafe");
+    await expect(createInvite(admin, pending.id, { baseUrl: BASE, kind: "published" })).rejects.toMatchObject({ code: "place_unavailable" });
+    const hidden = await makePlace("Hidden Cafe", { status: "approved" });
+    await db.update(places).set({ status: "hidden" }).where(eq(places.id, hidden.id));
+    await expect(createInvite(admin, hidden.id, { baseUrl: BASE, kind: "published" })).rejects.toMatchObject({ code: "place_unavailable" });
+    // A hidden place isn't public: asking first is fine.
+    await expect(createInvite(admin, hidden.id, { baseUrl: BASE, kind: "ask_first" })).resolves.toMatchObject({ kind: "ask_first" });
+
+    const live = await makePlace("Live Cafe", { status: "approved" });
+    // Ask first would promise "nothing's public yet".
+    await expect(createInvite(admin, live.id, { baseUrl: BASE })).rejects.toMatchObject({ code: "place_unavailable" });
+    await expect(createInvite(admin, live.id, { baseUrl: BASE, kind: "ask_first" })).rejects.toMatchObject({ code: "place_unavailable" });
+    await expect(createInvite(admin, live.id, { baseUrl: BASE, kind: "nope" as never })).rejects.toMatchObject({ code: "invalid" });
+
+    const created = await createInvite(admin, live.id, { baseUrl: BASE, kind: "published", autoPublish: true });
+    const [row] = await db.select().from(businessInvites).where(eq(businessInvites.id, created.id));
+    expect(row).toMatchObject({ kind: "published", autoPublish: false });
+    expect(created.messages.subject).toBe("We've added Live Cafe to our list");
+    expect(created.messages.body).toContain(`so we've added it: ${created.link}`);
+    expect(created.messages.body).toContain("around Bi A"); // no neighbourhood or area: the city
+    const [audit] = await db.select().from(auditLog).where(and(eq(auditLog.entityId, created.id), eq(auditLog.action, "business_invite.create")));
+    expect(audit.after).toMatchObject({ kind: "published" });
+
+    const preview = await getPreview(tokenOf(created.link));
+    expect(preview).toMatchObject({ state: "open", kind: "published", autoPublish: false, liveUrl: `/bi-a-${run}/${live.slug}` });
+    expect((await listInvitesForPlace(admin, live.id))[0].kind).toBe("published");
+  });
+
+  it("Already published: approve by the owner makes it Owner verified and keeps it live", async () => {
+    const place = await makePlace("Live Approve Cafe", { status: "approved" });
+    const photo = await makePhoto(place.id, { status: "approved", credit: "Facebook Page" });
+    const created = await createInvite(admin, place.id, { baseUrl: BASE, kind: "published", photoIds: [photo] });
+    const result = await respond(tokenOf(created.link), { decision: "approve", ...who, photos: { [photo]: true } });
+    expect(result).toMatchObject({ decision: "approve", published: false, staffReview: false });
+    const row = await placeRow(place.id);
+    expect(row).toMatchObject({ status: "approved", ownerVerifiedInviteId: created.id });
+    const [perm] = await db.select().from(photoPermissions).where(eq(photoPermissions.photoId, photo));
+    expect(perm).toMatchObject({ permission: "business_consent", inviteId: created.id });
+    const [invite] = await db.select().from(businessInvites).where(eq(businessInvites.id, created.id));
+    expect(invite.attention).toEqual([]);
+    expect(await getPreview(tokenOf(created.link))).toMatchObject({ state: "answered", kind: "published", decision: "approve" });
+  });
+
+  it("Already published: staff of the business can approve, but that doesn't verify", async () => {
+    const place = await makePlace("Live Staff Cafe", { status: "approved" });
+    const created = await createInvite(admin, place.id, { baseUrl: BASE, kind: "published" });
+    await respond(tokenOf(created.link), { decision: "approve", ...who, role: "staff_of_business" });
+    expect((await placeRow(place.id)).ownerVerifiedAt).toBeNull();
+  });
+
+  it("Already published: suggested changes go to Review like Ask first, and the page stays up", async () => {
+    const place = await makePlace("Live Changes Cafe", { status: "approved" });
+    const created = await createInvite(admin, place.id, { baseUrl: BASE, kind: "published" });
+    await respond(tokenOf(created.link), { decision: "changes", ...who, changes: { hours: "8am-6pm" } });
+    const [invite] = await db.select().from(businessInvites).where(eq(businessInvites.id, created.id));
+    const [sub] = await db.select().from(submissions).where(eq(submissions.id, invite.submissionId!));
+    expect(sub).toMatchObject({ kind: "edit", origin: "business", status: "pending" });
+    expect((await placeRow(place.id)).status).toBe("approved");
+  });
+
+  it("Already published: take it down hides the place at once, clears Owner verified, refreshes SEO, tells staff, and is idempotent", async () => {
+    const place = await makePlace("Take Down Cafe", { status: "approved" });
+    const first = await createInvite(admin, place.id, { baseUrl: BASE, kind: "published" });
+    await respond(tokenOf(first.link), { decision: "approve", ...who });
+    expect((await placeRow(place.id)).ownerVerifiedAt).toBeInstanceOf(Date);
+
+    const created = await createInvite(admin, place.id, { baseUrl: BASE, kind: "published" });
+    const token = tokenOf(created.link);
+    vi.mocked(enqueueSeoRefresh).mockClear();
+    // No waiting for staff: even when the staff member who sent it can't act any more.
+    await db.update(user).set({ status: "disabled" }).where(eq(user.id, adminId));
+    let result;
+    try {
+      result = await respond(token, { decision: "decline", ...who, note: "Too busy for more people right now" });
+    } finally {
+      await db.update(user).set({ status: "active" }).where(eq(user.id, adminId));
+    }
+    expect(result).toMatchObject({ decision: "decline", published: false, staffReview: true });
+
+    const row = await placeRow(place.id);
+    expect(row).toMatchObject({ status: "hidden", ownerVerifiedAt: null, ownerVerifiedInviteId: null });
+    expect(vi.mocked(enqueueSeoRefresh)).toHaveBeenCalledWith({ placeIds: [place.id] });
+
+    const placeAudit = await db.select().from(auditLog).where(eq(auditLog.entityId, place.id));
+    const hide = placeAudit.find((a) => a.action === "place.hide");
+    expect(hide).toMatchObject({ actorType: "system" });
+    expect(hide?.after).toMatchObject({ status: "hidden" });
+    expect(placeAudit.find((a) => a.action === "place.owner_unverify")?.after).toMatchObject({ reason: "business_take_down" });
+    const inviteAudit = await actionsOf(created.id);
+    expect(inviteAudit.map((a) => a.a)).toContain("business_invite.take_down");
+    expect(inviteAudit.map((a) => a.a)).not.toContain("business_invite.decline");
+
+    const [invite] = await db.select().from(businessInvites).where(eq(businessInvites.id, created.id));
+    expect(invite).toMatchObject({ status: "declined", attention: ["taken_down"], responseNote: "Too busy for more people right now" });
+    const review = await listReview(admin, { destinationId: destA });
+    expect(review.find((r) => r.key === `business:${created.id}`)).toMatchObject({ type: "business", label: "Business reply", detail: expect.stringMatching(/took its live page down/) });
+    expect(await getPreview(token)).toMatchObject({ state: "answered", kind: "published", decision: "decline", published: false });
+
+    // Again (double tap, retry): same answer, nothing new written or queued.
+    const auditCount = (await db.select().from(auditLog).where(inArray(auditLog.entityId, [place.id, created.id]))).length;
+    vi.mocked(enqueueSeoRefresh).mockClear();
+    await expect(respond(token, { decision: "decline", ...who })).resolves.toMatchObject({ decision: "decline", published: false });
+    expect((await db.select().from(auditLog).where(inArray(auditLog.entityId, [place.id, created.id]))).length).toBe(auditCount);
+    expect(vi.mocked(enqueueSeoRefresh)).not.toHaveBeenCalled();
+    expect((await placeRow(place.id)).status).toBe("hidden");
+    // Any other answer on the closed link is still refused.
+    await expect(respond(token, { decision: "approve", ...who })).rejects.toMatchObject({ code: "answered" });
+  });
+
+  it("Ask first: decline on a place that isn't public stays as today (no hide, 'declined' to-do)", async () => {
+    const place = await makePlace("Ask Decline Cafe");
+    const created = await createInvite(admin, place.id, { baseUrl: BASE });
+    await respond(tokenOf(created.link), { decision: "decline", ...who });
+    expect((await placeRow(place.id)).status).toBe("pending");
+    const [invite] = await db.select().from(businessInvites).where(eq(businessInvites.id, created.id));
+    expect(invite).toMatchObject({ kind: "ask_first", status: "declined", attention: ["declined"] });
+    expect((await actionsOf(created.id)).map((a) => a.a)).toContain("business_invite.decline");
+    // A second decline on an Ask first link is refused as answered, as before.
+    await expect(respond(tokenOf(created.link), { decision: "decline", ...who })).rejects.toMatchObject({ code: "answered" });
   });
 });

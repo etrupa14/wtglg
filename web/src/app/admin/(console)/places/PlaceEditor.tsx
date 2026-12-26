@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useFormStatus } from "react-dom";
-import { AlertCircle, AlertTriangle, BadgeCheck, Check, Download, ExternalLink, Loader2, MapPin, RefreshCw, Sparkles } from "lucide-react";
+import { AlertCircle, AlertTriangle, BadgeCheck, Check, Download, ExternalLink, Loader2, MapPin, RefreshCw, Sparkles, Store } from "lucide-react";
 import { ActionForm, useActionFormState } from "../../_components/ActionForm";
 import type { ActionState } from "../../_lib/form";
 import { checkDuplicates, createPlaceAction, updatePlaceAction, type DuplicateCheck } from "./actions";
@@ -11,6 +11,7 @@ import { checkFacebookPage, startAddPlace, type PageCheck } from "./add-actions"
 import { FETCH_FALLBACK, type FacebookField } from "./add-flow";
 import { googleMapsPinUrl, looksLikeLink, nameFromMapsUrl, parseLatLng } from "./coordinates";
 import { readMapsLink, type MapsLinkInfo } from "./location-actions";
+import { NeighbourhoodPicker, type NeighbourhoodChoice } from "./NeighbourhoodPicker";
 import { ChoiceChips, FlagToggle, Labelled, Section, Select, TagPicker, TextArea, TextInput, visibleTagGroups, type TagGroupOption } from "./PlaceFields";
 import { refetchFromFacebook } from "./refetch-actions";
 
@@ -22,7 +23,9 @@ export type PlaceValues = {
   destinationId: string;
   categoryId: string;
   location: string;
+  /** Legacy free text (pre-neighbourhoods). Posted back unchanged so it isn't lost; cleared once a neighbourhood is set. */
   area: string;
+  neighbourhoodId: string;
   address: string;
   description: string;
   tip: string;
@@ -33,6 +36,8 @@ export type PlaceValues = {
   isCommunityPick: boolean;
   /** "Author verified": posted as `authorVerified` only when the staff member may change it. */
   authorVerified: boolean;
+  /** "Owner verified" (set only by the business's approval). Staff with place.approve may switch it off; never on. */
+  ownerVerified: boolean;
 };
 
 const EMPTY: PlaceValues = {
@@ -41,6 +46,7 @@ const EMPTY: PlaceValues = {
   categoryId: "",
   location: "",
   area: "",
+  neighbourhoodId: "",
   address: "",
   description: "",
   tip: "",
@@ -50,6 +56,7 @@ const EMPTY: PlaceValues = {
   isHiddenGem: false,
   isCommunityPick: false,
   authorVerified: false,
+  ownerVerified: false,
 };
 
 /** Limits mirror the form schema (schemas.ts) and the service. */
@@ -60,6 +67,12 @@ type Common = {
   tagGroups: TagGroupOption[];
   /** FACEBOOK_FETCH_ENABLED, read on the server. Off: no Facebook auto-fill buttons at all. */
   facebookFetch: boolean;
+  /** Each city's neighbourhoods, by destination id. */
+  neighbourhoods: Record<string, NeighbourhoodChoice[]>;
+  /** Cities where this staff member may add neighbourhoods (neighbourhood.manage). */
+  neighbourhoodCities: string[];
+  /** Well-known names not added yet, by destination id. */
+  neighbourhoodSuggestions: Record<string, string[]>;
 };
 
 export type PlaceEditorProps =
@@ -72,8 +85,10 @@ export type PlaceEditorProps =
       facebookLink: string | null;
       /** The saved verification, if any. */
       verified: { at: string; by: string | null } | null;
-      /** place.approve here: may turn Author verified on or off. */
+      /** place.approve here: may turn Author verified on or off, and remove Owner verified. */
       canVerify: boolean;
+      /** The business's approval, if the place is owner verified. */
+      ownerVerified: { at: string; by: string | null; role: string | null } | null;
     });
 
 /**
@@ -484,7 +499,18 @@ function EditorBody(props: PlaceEditorProps) {
           }
         />
         <div className="pf-grid">
-          <TextInput name="area" label="Area" optional value={v.area} onChange={(x) => set("area", x)} error={errorOf("area")} placeholder="e.g. Poblacion" help="Barangay or neighbourhood." maxLength={MAX.area} />
+          <input type="hidden" name="area" value={v.area} />
+          <NeighbourhoodPicker
+            key={v.destinationId}
+            options={props.neighbourhoods[v.destinationId] ?? []}
+            suggestions={props.neighbourhoodSuggestions[v.destinationId] ?? []}
+            value={v.neighbourhoodId}
+            onChange={(x) => set("neighbourhoodId", x)}
+            canAdd={props.neighbourhoodCities.includes(v.destinationId)}
+            cityName={(props.mode === "add" ? props.destinations.find((d) => d.id === v.destinationId)?.name : undefined) ?? (v.destinationId ? "this city" : undefined)}
+            legacyArea={v.area}
+            error={errorOf("neighbourhoodId") ?? errorOf("newNeighbourhood")}
+          />
           <TextInput
             name="address"
             label={<Labelled text="Street address" fromFacebook={fb("address")} />}
@@ -621,6 +647,21 @@ function EditorBody(props: PlaceEditorProps) {
             />
           }
         />
+        {props.mode === "edit" && (
+          <>
+            {canVerify && props.ownerVerified && !v.ownerVerified && <input type="hidden" name="ownerVerified" value="false" />}
+            <FlagToggle
+              icon={<Store aria-hidden className="pf-owner-icon" />}
+              title="Owner verified"
+              description="The owner checked this page themselves, through an “Ask the business” link."
+              checked={v.ownerVerified}
+              // Only the business turns it on; staff who can publish here may take it off.
+              disabled={!canVerify || !props.ownerVerified}
+              onChange={(x) => set("ownerVerified", x)}
+              after={<OwnerLine saved={props.ownerVerified} on={v.ownerVerified} canVerify={canVerify} />}
+            />
+          </>
+        )}
       </Section>
 
       <div className="pf-bar">
@@ -713,6 +754,21 @@ function VerifiedLine({
   if (on) return <span className="pf-verified">Verified by you, today, when you save.</span>;
   if (!canVerify) return <span className="help pf-muted">{needsCity ? "Choose a city first." : "Only staff who can publish in this city can verify."}</span>;
   return null;
+}
+
+const ROLE: Record<string, string> = { owner: "the owner", manager: "a manager", staff_of_business: "their staff", other: "someone from the business" };
+
+/** Under the Owner verified switch: who approved and when, what saving will do, or why it can't be turned on here. */
+function OwnerLine({ saved, on, canVerify }: { saved: { at: string; by: string | null; role: string | null } | null; on: boolean; canVerify: boolean }) {
+  if (!saved) return <span className="help pf-muted">Not yet. It turns on when the business approves its preview link.</span>;
+  if (!on) return <span className="pf-owner">Removed when you save. Only a new approval from the business turns it back on.</span>;
+  const who = [saved.by, saved.role ? ROLE[saved.role] ?? saved.role : null].filter(Boolean).join(", ");
+  return (
+    <span className="pf-owner">
+      Approved by {who || "the business"} on {verifiedDate(saved.at)}
+      {!canVerify && " · only staff who can publish in this city can remove it"}
+    </span>
+  );
 }
 
 function LocationPreview({ pin, resolving, hasText }: { pin: { lat: number; lng: number } | null; resolving: boolean; hasText: boolean }) {

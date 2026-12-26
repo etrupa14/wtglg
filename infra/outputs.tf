@@ -1,5 +1,5 @@
 output "instance_name" {
-  description = "Lightsail instance name (shell: Lightsail console > Instances > wtglg-web > Connect)."
+  description = "Lightsail instance name (shell: Lightsail console > Instances > wtggrlg-web > Connect)."
   value       = aws_lightsail_instance.web.name
 }
 

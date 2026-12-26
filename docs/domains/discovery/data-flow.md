@@ -24,7 +24,7 @@ sequenceDiagram
   end
   C->>D: listPlaces("siargao"), listCategories()
   C-->>V: filter chips + PlaceCards (with-photo places first)
-  V->>C: tap "Cafés" -> /siargao?category=cafe (client filter, no refetch)
+  V->>C: tap "Food" -> /siargao?category=food (client filter, no refetch)
   V->>P: GET /siargao/bahay-kape
   P->>D: getDestination + getPlace
   P->>D: listPlaces("siargao") for Nearby (4 nearest by haversine)

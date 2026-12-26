@@ -20,7 +20,7 @@ Detailed runbooks (keep these as the source of truth for commands):
 | Email | Amazon SES over SMTP | `infra/ses_budgets.tf` (domain identity + DKIM) |
 | Backups | Nightly `pg_dump` at 03:00 Philippine time to a versioned S3 bucket, expired after 30 days; an overwritten or deleted dump stays recoverable for 14 days. Lightsail automatic snapshots are off | `deploy/backup.sh`, `deploy/bootstrap.sh`, `infra/s3_cloudfront.tf` |
 | Cost alarm | AWS Budgets, credits excluded: email at actual 80% and 100%, and forecasted 100%, of the $20 monthly limit | `infra/ses_budgets.tf` |
-| Access | Lightsail browser SSH only (port 22 limited to the Lightsail client). The server reaches S3 with the keys of a bucket-only IAM user (`wtglg-server`, key created by hand, kept in the server `.env`). No cloud credentials in GitHub | `infra/iam.tf`, `infra/lightsail.tf` |
+| Access | Lightsail browser SSH only (port 22 limited to the Lightsail client). The server reaches S3 with the keys of a bucket-only IAM user (`wtggrlg-server`, key created by hand, kept in the server `.env`). No cloud credentials in GitHub | `infra/iam.tf`, `infra/lightsail.tf` |
 | Images | GHCR: `ghcr.io/<owner>/wtglg-web` and `wtglg-migrate`, tags `sha-<7>` and `production` | `.github/workflows/deploy.yml` |
 
 **Deploy flow (pull model):** push to `main` → `CI` passes → `Deploy` builds the amd64 images and pushes them to GHCR as
@@ -78,7 +78,7 @@ Work through these in order. Steps marked **(planned)** depend on decisions not 
      secrets; simplest), or keep them private and put a `read:packages` token in `/opt/wtglg/ghcr.user` and
      `/opt/wtglg/ghcr.token` (chmod 600) on the instance.
 7. **Server `.env`**
-   - First create an access key for the IAM user `wtglg-server` (output `server_iam_user`) in the IAM console
+   - First create an access key for the IAM user `wtggrlg-server` (output `server_iam_user`) in the IAM console
      ("Application running outside AWS"). Terraform deliberately does not create it, so the secret never enters state.
    - Lightsail console → Instance → Connect (browser SSH), then as root create `/opt/wtglg/.env` from `deploy/.env.example`
      and `chmod 600` it (`deploy.sh` also re-applies `chmod 600` on every deploy). Set `S3_ACCESS_KEY_ID` /
@@ -141,7 +141,7 @@ What the repo and infrastructure already do:
   environment, so the environment's rules are what gate production. The workflow holds no cloud credentials, and no
   inbound port is used for deploys. The server runs the `deploy/` scripts of the promoted commit from the public repo, so
   anyone who can merge to `main` plus approve the environment controls what runs as root there: keep both locked down.
-- **Server AWS key:** the IAM user `wtglg-server` can only read/write the photos bucket and write/read `db/` in the
+- **Server AWS key:** the IAM user `wtggrlg-server` can only read/write the photos bucket and write/read `db/` in the
   backups bucket. Its key sits in the server `.env` (mode 600) and is not in Terraform state.
 - **Firewall:** 80 and 443 public; 22 only for the Lightsail browser SSH client (plus any `ssh_allowed_cidrs`).
 - **Server secrets:** `deploy.sh` sets `/opt/wtglg/.env` to mode 600 on every deploy; the app refuses to start in
@@ -155,6 +155,30 @@ What the repo and infrastructure already do:
 - Environment `production`: the owner is the required reviewer, and only `main` may deploy.
 - Workflow runs from outside contributors' pull requests need approval (Settings → Actions). Outside contributions are
   not accepted: such pull requests are closed, not merged.
+
+## Bots and cost
+
+What can cost money, and what caps it:
+
+| Risk | Protection |
+|---|---|
+| Hammering the site (server load; Lightsail transfer beyond 3 TB is billed per GB) | `web/src/proxy.ts` counts every request per address, files included: 1,200 a minute and 40,000 a day, then 429 (`web/src/lib/traffic-limit.ts`). In memory, so it resets on restart |
+| Faking the visitor address to dodge limits | Caddy sends the app one address it determined itself. `CF-Connecting-IP` counts only from Cloudflare's own ranges |
+| Upload abuse (S3 storage) | 10 photos per hour per visitor and per address; exact size signed into the upload link, 15 MB at most; unfinished uploads removed after a day |
+| AI training crawlers | Asked to stay out in `robots.txt`; search engines and AI search stay welcome |
+| Photo downloads through CloudFront | **Open:** billed by usage, no per-address limit. Watch the budget emails |
+| Botnets with many addresses | **Open until Cloudflare's proxy is on** |
+
+The budget only sends emails; it doesn't stop anything.
+
+**While the AWS account is on the Free plan,** usage draws down credits instead of billing a card, and running out suspends the
+account. **When upgrading to a paid plan,** put the photos distribution on CloudFront's flat-rate Free plan ($0, no overage
+charges; needs a WAF web ACL). Accounts still on the AWS Free Tier aren't eligible for it.
+
+**Turning on Cloudflare's proxy** (after the first deploy has its certificate): SSL/TLS mode **Full (strict)**, then switch the
+`wtggrlg.com` A record to Proxied. Caddy already trusts Cloudflare's ranges; if they change
+(<https://www.cloudflare.com/ips/>), update `deploy/Caddyfile`. The server's own address still answers directly until the
+Lightsail firewall allows only Cloudflare on 80/443.
 
 ## Cost notes
 

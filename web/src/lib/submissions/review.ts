@@ -4,7 +4,9 @@ import { categories, destinations, photos, placeIdentifiers, places, sourceImpor
 import { db } from "@/db";
 import { writeAudit } from "../audit";
 import { extractIdentifiers } from "../identity";
-import { PlacePermissionError, createPlace, hidePlace, updatePlace, type UpdatePlacePatch } from "../places";
+import { PlacePermissionError, clearOwnerVerified, createPlace, hidePlace, updatePlace, type UpdatePlacePatch } from "../places";
+import { revalidatePublicData } from "../data";
+import { enqueueSeoRefresh } from "../seo/queue";
 import { can, canAnywhere, type StaffActor } from "../permissions";
 import { PhotoIntakeError, setPhotoStatus } from "../photos/intake";
 import { previewUrlFor } from "../photos/admin";
@@ -328,7 +330,9 @@ function pick<K extends string>(source: Record<string, unknown> | undefined, key
  * until the place change is done and the decision is recorded.
  */
 export async function approveSubmission(id: string, staff: StaffActor, overrides?: Record<string, unknown>): Promise<{ placeId: string | null }> {
-  return db.transaction(async (tx) => {
+  // Destinations whose public pages change after the commit (only set where the place service doesn't revalidate itself).
+  let revalidate: string[] = [];
+  const result = await db.transaction(async (tx) => {
     const { row } = await lockForReview(tx, id, staff);
 
     if (row.kind === "new_place") {
@@ -372,9 +376,19 @@ export async function approveSubmission(id: string, staff: StaffActor, overrides
       for (const photoId of removePhotoIds) await asPhotoReviewer(() => setPhotoStatus(photoId, "rejected", staff));
     }
     if (hide) await asReviewer(() => hidePlace(row.placeId!, staff, report.reason === "owner_unlist" ? "Owner asked to be unlisted" : `Report: ${report.reason}`));
-    await decide(tx, row, staff, "approved", { note: typeof overrides?.note === "string" && overrides.note.trim() ? overrides.note.trim().slice(0, 500) : null, after: { hidden: hide, photosRemoved: removePhotoIds } });
+    // The owner asked to be taken off: whatever staff do with the page, it no longer carries "Owner verified".
+    const ownerCleared = report.reason === "owner_unlist" ? await clearOwnerVerified(tx, row.placeId, { type: "staff", id: staff.id }, "owner_unlist_request") : false;
+    await decide(tx, row, staff, "approved", { note: typeof overrides?.note === "string" && overrides.note.trim() ? overrides.note.trim().slice(0, 500) : null, after: { hidden: hide, photosRemoved: removePhotoIds, ...(ownerCleared ? { ownerVerifiedCleared: true } : {}) } });
+    if (ownerCleared && !hide) {
+      const [d] = await tx.select({ slug: destinations.slug }).from(places).innerJoin(destinations, eq(destinations.id, places.destinationId)).where(eq(places.id, row.placeId));
+      if (d) revalidate = [d.slug];
+    }
     return { placeId: row.placeId };
   });
+  if (revalidate.length) revalidatePublicData(revalidate);
+  // Reports can hide a place, remove photos or clear Owner verified: the SEO job settles scores and pages.
+  if (result.placeId) await enqueueSeoRefresh({ placeIds: [result.placeId] });
+  return result;
 }
 
 /** Declines a submission. The note is required and kept with the decision. */
@@ -407,7 +421,8 @@ export async function mergeSubmission(id: string, staff: StaffActor, targetPlace
     // takes any lock on that row (inserting an identifier would).
     const patch: UpdatePlacePatch = {};
     if (!target.description && (p.description || p.why)) patch.description = p.description || p.why;
-    if (!target.area && p.area) patch.area = p.area;
+    // Only when the place has no neighbourhood yet (the text is matched to one by name or alias).
+    if (!target.area && !target.neighbourhoodId && p.area) patch.area = p.area;
     if (!target.address && p.address) patch.address = p.address;
     const filled = Object.keys(patch);
     if (filled.length) await asReviewer(() => patchKeepingText(target.id, patch, staff));

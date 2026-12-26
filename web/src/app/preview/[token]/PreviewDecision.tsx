@@ -5,12 +5,15 @@ import Link from "next/link";
 import { AlertCircle, Check, CircleCheck, EyeOff, ImagePlus, Loader2, PencilLine, X } from "lucide-react";
 import { PhotoUploader } from "@/components/photos/PhotoUploader";
 import type { PhotoUploadActions } from "@/components/photos/types";
+import type { InviteKind } from "@/lib/invites/messages";
 import { CHANGE_FIELDS, CHANGE_LABEL, CHANGE_LIMITS, RESPONDER_ROLES, RESPONDER_ROLE_LABEL, type ChangeField, type Decision, type ResponderRole } from "@/lib/invites/schemas";
 import { Confirmation } from "./Confirmation";
 import { confirmUploadAction, openedAction, requestUploadAction, respondAction, type RespondActionResult } from "./actions";
 
 type Props = {
   token: string;
+  /** "published": the place is live already; decline becomes "Take it down" (hidden at once). */
+  kind: InviteKind;
   placeName: string;
   autoPublish: boolean;
   expiresOn: string;
@@ -26,7 +29,7 @@ const LONG_FIELDS: ChangeField[] = ["description", "tip"];
 
 type Done = Extract<RespondActionResult, { ok: true }>["result"];
 
-export function PreviewDecision({ token, placeName, autoPublish, expiresOn, photos, uploads, current }: Props) {
+export function PreviewDecision({ token, kind, placeName, autoPublish, expiresOn, photos, uploads, current }: Props) {
   const id = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const [decision, setDecision] = useState<Decision | null>(null);
@@ -112,9 +115,16 @@ export function PreviewDecision({ token, placeName, autoPublish, expiresOn, phot
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  if (done) return <Confirmation decision={done.decision} published={done.published} photosPublished={done.photosPublished} placeName={placeName} />;
+  if (done) return <Confirmation kind={kind} decision={done.decision} published={done.published} photosPublished={done.photosPublished} placeName={placeName} />;
 
-  const choices: { value: Decision; title: string; body: string; icon: React.ReactNode }[] = [
+  const live = kind === "published";
+  const choices: { value: Decision; title: string; body: string; icon: React.ReactNode }[] = live
+    ? [
+        { value: "approve", title: "Looks good", body: "Keep it up, with the photos you OK.", icon: <CircleCheck aria-hidden /> },
+        { value: "changes", title: "Suggest changes", body: "Fix a detail. We'll update it after a quick check.", icon: <PencilLine aria-hidden /> },
+        { value: "decline", title: "Take it down", body: "We'll hide it right away. No questions asked.", icon: <EyeOff aria-hidden /> },
+      ]
+    : [
     {
       value: "approve",
       title: autoPublish ? "Approve and publish" : "Approve",
@@ -125,7 +135,9 @@ export function PreviewDecision({ token, placeName, autoPublish, expiresOn, phot
     { value: "decline", title: "Don't list us", body: "We won't publish it. No questions asked.", icon: <EyeOff aria-hidden /> },
   ];
 
-  const primary = decision === "approve" ? (autoPublish ? "Approve and publish" : "Approve listing") : decision === "changes" ? "Send my changes" : decision === "decline" ? "Don't list us" : "Continue";
+  const primary = live
+    ? decision === "approve" ? "Keep it up" : decision === "changes" ? "Send my changes" : decision === "decline" ? "Take it down now" : "Continue"
+    : decision === "approve" ? (autoPublish ? "Approve and publish" : "Approve listing") : decision === "changes" ? "Send my changes" : decision === "decline" ? "Don't list us" : "Continue";
 
   return (
     <form ref={formRef} className="bi-decide" onSubmit={submit} noValidate aria-labelledby={fid("q")}>
@@ -153,7 +165,7 @@ export function PreviewDecision({ token, placeName, autoPublish, expiresOn, phot
           <h2 className="bi-h2" id={fid("photos")}>Photos</h2>
           {photos.length > 0 ? (
             <>
-              <p className="bi-sub">Untick any photo you don&apos;t want us to use. {okCount} of {photos.length} OK.</p>
+              <p className="bi-sub">Untick any photo you don&apos;t want us to use{live ? " (we'll take it off your page)" : ""}. {okCount} of {photos.length} OK.</p>
               <ul className="bi-photos">
                 {photos.map((p) => (
                   <li key={p.id} className="bi-photo" data-off={!photoOk[p.id] || undefined}>
@@ -171,7 +183,7 @@ export function PreviewDecision({ token, placeName, autoPublish, expiresOn, phot
               </ul>
             </>
           ) : (
-            <p className="bi-sub">We don&apos;t have photos of {placeName} yet. Adding a few helps travellers find you.</p>
+            <p className="bi-sub">{live ? `We don't have photos of ${placeName} yet. Got a few you like? Add them below.` : `We don't have photos of ${placeName} yet. A few good shots help people around here find you.`}</p>
           )}
 
           <div className="bi-upload">

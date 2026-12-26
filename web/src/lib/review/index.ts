@@ -45,6 +45,8 @@ export type ReviewItem = {
   href: string;
   /** One line on what is asked, when the label alone doesn't say (business replies). */
   detail?: string;
+  /** Business replies: whether the place is "Owner verified" now. */
+  ownerVerified?: boolean;
 };
 
 const MAX_ROWS = 100;
@@ -85,7 +87,7 @@ export async function listReview(staff: StaffActor, filters: { destinationId?: s
       : [],
     canAnywhere(staff, "photo.approve")
       ? db
-          .select({ id: photos.id, placeId: places.id, placeName: places.name, destinationId: destinations.id, destinationName: destinations.name, createdAt: photos.createdAt, permission: photoPermissions.permission })
+          .select({ id: photos.id, placeId: places.id, placeName: places.name, destinationId: destinations.id, destinationName: destinations.name, createdAt: photos.createdAt, permission: photoPermissions.permission, ownerVerifiedAt: places.ownerVerifiedAt })
           .from(photos)
           .innerJoin(places, eq(places.id, photos.placeId))
           .innerJoin(destinations, eq(destinations.id, places.destinationId))
@@ -109,11 +111,11 @@ export async function listReview(staff: StaffActor, filters: { destinationId?: s
   const photoItems: ReviewItem[] = photoRows.map((p) => ({
     key: `photo:${p.id}`, type: p.permission === "business_consent" ? "business" : "photo",
     label: p.permission === "business_consent" ? REVIEW_TYPE_LABEL.business : REVIEW_TYPE_LABEL.photo,
-    ...(p.permission === "business_consent" ? { detail: "Photo from the business" } : {}),
+    ...(p.permission === "business_consent" ? { detail: "Photo from the business", ownerVerified: p.ownerVerifiedAt !== null } : {}),
     placeName: p.placeName, destinationId: p.destinationId, destinationName: p.destinationName, createdAt: p.createdAt, href: `/admin/places/${p.placeId}/photos`,
   }));
   const businessItems: ReviewItem[] = attentionRows.map((a) => ({
-    key: `business:${a.inviteId}`, type: "business", label: REVIEW_TYPE_LABEL.business, detail: a.reasons.map((r) => ATTENTION_LABEL[r]).join(" · "),
+    key: `business:${a.inviteId}`, type: "business", label: REVIEW_TYPE_LABEL.business, detail: a.reasons.map((r) => ATTENTION_LABEL[r]).join(" · "), ownerVerified: a.ownerVerified,
     placeName: a.placeName, destinationId: a.destinationId, destinationName: a.destinationName, createdAt: a.respondedAt, href: `/admin/places/${a.placeId}`,
   }));
   const draftItems: ReviewItem[] = draftRows.map((p) => ({

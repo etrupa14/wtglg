@@ -12,6 +12,9 @@ let categoryId: string;
 let cafe: { id: string; slug: string };
 let beach: { id: string; slug: string };
 let pending: { id: string; slug: string };
+let otherCityId: string;
+let otherCafe: { id: string; slug: string };
+const otherSlug = `plans-test-b-${run}`;
 const guestIds: string[] = [];
 
 async function guest() {
@@ -44,13 +47,22 @@ beforeAll(async () => {
   cafe = await place(`Cafe ${run}`, "approved");
   beach = await place(`Beach ${run}`, "approved");
   pending = await place(`Secret ${run}`, "pending");
+  const [o] = await db
+    .insert(destinations)
+    .values({ slug: otherSlug, name: "Plans Test B", kind: "area", province: "Test", islandGroup: "Visayas", center: { x: 126.2, y: 9.9 }, isActive: true })
+    .returning({ id: destinations.id });
+  otherCityId = o.id;
+  [otherCafe] = await db
+    .insert(places)
+    .values({ slug: `other-cafe-${run}`, destinationId: otherCityId, categoryId, name: `Other Cafe ${run}`, nameNormalized: `other cafe ${run}`, location: { x: 126.2, y: 9.9 }, status: "approved" })
+    .returning({ id: places.id, slug: places.slug });
 });
 
 afterAll(async () => {
   // plans and plan_items cascade from guests and places.
   if (guestIds.length) await db.delete(guests).where(inArray(guests.id, guestIds));
-  await db.delete(places).where(eq(places.destinationId, destinationId));
-  await db.delete(destinations).where(eq(destinations.id, destinationId));
+  await db.delete(places).where(inArray(places.destinationId, [destinationId, otherCityId]));
+  await db.delete(destinations).where(inArray(destinations.id, [destinationId, otherCityId]));
   await db.delete(categories).where(eq(categories.id, categoryId));
 });
 
@@ -143,6 +155,26 @@ describe("syncPlans", () => {
     const g = await guest();
     for (let i = 0; i < 60; i++) await syncPlans(g, []);
     await expect(syncPlans(g, [])).rejects.toBeInstanceOf(RateLimitedError);
+  });
+});
+
+describe("My places (one list across cities)", () => {
+  it("stores a plan with no city holding places from two cities, and reads it back without a city", async () => {
+    const g = await guest();
+    const input = planInput({ name: "My places", destinationSlug: "", items: [item(cafe), { placeId: otherCafe.id, slug: otherCafe.slug, destinationSlug: otherSlug }] });
+    const { plans, rejected } = await syncPlans(g, [input]);
+    expect(rejected).toEqual([]);
+    expect(plans[0].destinationSlug).toBe("");
+    expect(plans[0].items.map((i) => i.destinationSlug)).toEqual([slug, otherSlug]);
+    const [listed] = await listPlans(g);
+    expect(listed).toMatchObject({ name: "My places", destinationSlug: "" });
+    expect(listed.items).toHaveLength(2);
+  });
+  it("keeps old one-city plans as they were", async () => {
+    const g = await guest();
+    await syncPlans(g, [planInput({ items: [item(cafe)] })]);
+    const [listed] = await listPlans(g);
+    expect(listed.destinationSlug).toBe(slug);
   });
 });
 

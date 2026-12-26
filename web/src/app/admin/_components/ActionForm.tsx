@@ -121,15 +121,17 @@ export function SelectField({
   label,
   options,
   initial,
+  help,
 }: {
   name: string;
   label: ReactNode;
   options: readonly { value: string; label: string }[];
   initial?: string;
+  help?: string;
 }) {
   const { error, value } = useValue(name, initial);
   return (
-    <Field name={name} label={label}>
+    <Field name={name} label={label} help={help}>
       <div className="as-select">
         <select id={`f-${name}`} name={name} className="input" defaultValue={value} key={value} aria-invalid={error ? true : undefined} aria-describedby={error ? `e-${name}` : undefined}>
           {options.map((o) => (

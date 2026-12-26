@@ -71,6 +71,48 @@
       "when": 1798220089281,
       "tag": "0009_photo_approve_on_process",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798233661731,
+      "tag": "0010_four_categories",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798233708670,
+      "tag": "0011_tag_icons_owner_verified",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798235524755,
+      "tag": "0012_neighbourhoods_seo",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798235525652,
+      "tag": "0013_neighbourhoods_from_area",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798240623748,
+      "tag": "0014_invite_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798244390250,
+      "tag": "0015_photo_source",
+      "breakpoints": true
     }
   ]
 }

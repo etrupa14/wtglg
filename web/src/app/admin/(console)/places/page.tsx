@@ -6,6 +6,7 @@ import { PlacesFilters } from "./PlacesFilters";
 import { PAGE_SIZE, allCategories, destinationsWithPlaces, editableDestinations, listPlaceRows } from "./queries";
 import { listFilterSchema } from "./schemas";
 import { StatusBadge } from "./StatusBadge";
+import { ScoreChip } from "../../_components/ScoreChip";
 import "@/styles/admin-places.css";
 
 export const metadata: Metadata = { title: "Places" };
@@ -60,7 +61,7 @@ export default async function PlacesPage({ searchParams }: PageProps<"/admin/pla
         <ul className="as-list">
           {rows.map((p) => (
             <li key={p.id}>
-              <Link href={`/admin/places/${p.id}`} className="as-place-row">
+              <Link href={`/admin/places/${p.destinationSlug}/${p.slug}`} className="as-place-row">
                 {p.cover ? (
                   // eslint-disable-next-line @next/next/no-img-element -- tiny admin thumbnail from the photo CDN
                   <img src={p.cover} alt="" width={48} height={48} loading="lazy" className="places-thumb" />
@@ -71,6 +72,7 @@ export default async function PlacesPage({ searchParams }: PageProps<"/admin/pla
                   <span className="as-row-name">{p.name}</span>
                   <span className="as-row-meta">{p.destinationName}</span>
                 </span>
+                <ScoreChip score={p.seoScore} />
                 <StatusBadge status={p.status} />
               </Link>
             </li>

@@ -25,7 +25,7 @@ On the box (`/opt/wtglg`): `compose.prod.yaml`, `Caddyfile`, `deploy.sh`, `backu
    `ses_dkim_cnames`, plus SPF (`v=spf1 include:amazonses.com ~all`) and a DMARC TXT (`_dmarc`, e.g. `v=DMARC1; p=none`).
 4. **SES**: wait for the identity to show Verified. A new account is in the *sandbox* (only verified recipients); verify your
    admin email for testing or request production access. Create SMTP credentials (SES console > SMTP settings) for `.env`.
-5. **IAM access key for the server**: IAM console > Users > `wtglg-server` (output `server_iam_user`) > Security credentials >
+5. **IAM access key for the server**: IAM console > Users > `wtggrlg-server` (output `server_iam_user`) > Security credentials >
    Create access key > "Application running outside AWS". Copy both values straight into the server `.env` in step 7.
    Never put them in Terraform, GitHub or a chat. The user can only touch the two buckets.
 6. **GitHub** (repo `etrupa14/wtglg`; no variables or secrets are needed):
@@ -35,7 +35,7 @@ On the box (`/opt/wtglg`): `compose.prod.yaml`, `Caddyfile`, `deploy.sh`, `backu
    - Packages: after the first build, make `wtglg-web` and `wtglg-migrate` public (they hold no secrets; simplest), or
      create a PAT with only `read:packages` and write it to `/opt/wtglg/ghcr.user` + `/opt/wtglg/ghcr.token` (chmod 600).
    - The poller downloads `deploy/` files from `raw.githubusercontent.com/<repo>/<commit>/deploy/`, so the repo must be public.
-7. **Create `.env` on the box**: Lightsail console > Instances > `wtglg-web` > Connect (browser SSH, user `ec2-user`), then
+7. **Create `.env` on the box**: Lightsail console > Instances > `wtggrlg-web` > Connect (browser SSH, user `ec2-user`), then
    `sudo -i; cd /opt/wtglg; vi .env; chmod 600 .env` using `deploy/.env.example`. `bootstrap.sh` already ran as the launch
    script (log: `/var/log/wtglg-bootstrap.log`); check `docker compose version` and `systemctl list-timers 'wtglg-*'`.
    Generate `BETTER_AUTH_SECRET` with `openssl rand -base64 32`. Fill `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` from step 5;
@@ -110,7 +110,7 @@ Test a restore once, early, on a scratch database, before you need it.
   Changing `BETTER_AUTH_SECRET` signs everyone out.
 - `POSTGRES_PASSWORD`: also run `ALTER USER wtglg PASSWORD '...'` inside the db container, then update `.env` and recreate `web`.
 - SES SMTP credentials: create new ones in the console, update `.env`, delete the old IAM user/key.
-- Server S3 key: IAM console, create a second key for `wtglg-server`, update `.env`, recreate `web`, run a backup by hand
+- Server S3 key: IAM console, create a second key for `wtggrlg-server`, update `.env`, recreate `web`, run a backup by hand
   (`systemctl start wtglg-backup`), then delete the old key.
 - GHCR PAT (if used): replace `ghcr.token`.
 

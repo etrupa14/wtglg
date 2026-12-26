@@ -19,6 +19,27 @@
 | _(no ticket)_ | Server-side HEIC decoding | ❌ Not implemented (sharp prebuilt binaries can't decode HEIC; the browser converts where it can) |
 | _(no ticket)_ | Cleanup of abandoned (requested, never confirmed) uploads | ❌ Not implemented |
 | _(backlog 2026-12-25)_ | Photo collage place cards | 📋 Planned |
+| _(no ticket)_ 2026-12-26 | Photo source: `photos.source` (facebook, instagram, threads, website, own_photo "We took it", owner_sent "Owner sent it"; null for community/older photos), migration `0015_photo_source.sql` with backfill. "Where's this from?" chips in the staff uploader (one choice per batch, remembered in the browser, per-photo override under "Caption & source"), "Link to the post", auto-credit, the checklist tick for social/website photos (checked on the server too), source edit in the photo Details form. The SEO photo rule is built around it (see [Photo source](#photo-source)) | ✅ Live (tests) |
+
+## Photo source
+
+Staff download the business's own shots from its socials or website and upload them by hand, so every staff upload says where it came from (`web/src/lib/photos/source.ts`, `web/src/components/photos/SourcePicker.tsx`).
+
+| Source | Chip | Auto-credit (when the credit is empty) | Checklist tick | Used for search (JSON-LD, share card, score photo factors) |
+|---|---|---|---|---|
+| `facebook` | Facebook | "{Place} on Facebook" | Required | Only with a `business_consent` grant |
+| `instagram` | Instagram | "{Place} on Instagram" | Required | Only with a `business_consent` grant |
+| `threads` | Threads | "{Place} on Threads" | Required | Only with a `business_consent` grant |
+| `website` | Website | "{Place} website" | Required | Only with a `business_consent` grant |
+| `own_photo` | We took it | "wtggrlg" | — | Yes |
+| `owner_sent` | Owner sent it | "{Place}" | — | Yes (business uploads from the preview link get this source) |
+| null | (community / older uploads) | — | — | Old rule: a grant (`business_consent`, `own_photo`, `licensed`), or a staff upload with no credit and no source link |
+
+- The place page, city cards, `/near` and "What's next" still show **every** approved photo with its credit; the credit links to `source_url` when set: "Photo: Yohannes Cafe on Instagram ↗".
+- When the owner OKs photos on an "Ask the business" link, they get `business_consent` (existing grant flow) and upgrade to "used for search" automatically; the answer queues `seo.refresh`.
+- **Checklist** (shown when a social or website source is picked, one tick per batch): take the business's own shots (food, room, counter); skip watermarked photos, photographer or blogger credits ("📸 @someone"), stock images, posters with other brands, and close-up faces of customers or kids. "I checked this" is sent as `checklistConfirmed`; without it the server refuses with `checklist_required`.
+- **Backfill (0015):** credit "Facebook Page" (any case/spaces) → `facebook`; staff upload with no credit and no source link → `own_photo`; the rest stays null. Only `source` is written.
+- **Editing later:** the Details form (place photos page, `/admin/photos`) has the same chips; switching to a social/website source needs the tick; an empty credit, or the old automatic credit, follows the new source. Audit `photo.update_details` (with `source`) plus `photo.update_source` when it changed; queues `seo.refresh`.
 
 ## Apps involved
 
