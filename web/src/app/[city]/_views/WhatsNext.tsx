@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { PlaceCard } from "@/components/PlaceCard";
 import { TopicIcon } from "@/components/TopicIcon";
-import { listDestinations, listNearbyPlaces, placeCategoryName } from "@/lib/data";
+import { listDestinations, listNearbyPlaces } from "@/lib/data";
 import { travelEstimate } from "@/lib/maps";
 import { groupWhatsNext } from "@/lib/topics";
 import type { Place } from "@/lib/types";
-import { topicSubject } from "@/lib/where";
+import { placeKind, topicSubject } from "@/lib/where";
 
 /** How far "What's next?" looks, straight line. Far enough to cross into the next city. */
 const RADIUS_KM = 6;
@@ -40,7 +40,7 @@ export async function WhatsNext({ place }: { place: Place }) {
                   key={p.id}
                   place={p}
                   destinationName={cityName.get(p.destinationSlug) ?? p.destinationSlug}
-                  detail={[placeCategoryName(p), `${t.distance} · ${t.time}`, otherCity].filter(Boolean).join(" · ")}
+                  detail={[placeKind(p), `${t.distance} · ${t.time}`, otherCity].filter(Boolean).join(" · ")}
                 />
               );
             })}

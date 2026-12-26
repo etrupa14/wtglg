@@ -19,7 +19,7 @@ const placePath = (p: { destinationSlug: string; slug: string }) => `/${p.destin
  * Places with nothing to say yet sit in one small "Also around here" line under the list.
  */
 export function LandingView({ landing }: { landing: Landing }) {
-  const { city, entries, others, topic } = landing;
+  const { city, entries, others, nearby, neighbourhood, topic } = landing;
   const url = absoluteUrl(landing.path);
   const items = entries.map((e) => ({ name: e.place.name, url: absoluteUrl(placePath(e.place)) }));
 
@@ -62,6 +62,20 @@ export function LandingView({ landing }: { landing: Landing }) {
             </span>
           ))}
         </p>
+      )}
+
+      {neighbourhood && nearby.length > 0 && (
+        <section className="landing-near" aria-labelledby="near-title">
+          <h2 id="near-title" className="section-label">Also near {neighbourhood.name}</h2>
+          <ul>
+            {nearby.map((p) => (
+              <li key={p.id}>
+                <Link href={p.href}>{p.name}</Link>
+                <span>{[p.area, p.distance, p.time].filter(Boolean).join(" · ")}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <MoreIn id="related-title" title={landing.neighbourhood ? `More around ${landing.neighbourhood.name}` : `More in ${city.name}`} items={landing.related} />

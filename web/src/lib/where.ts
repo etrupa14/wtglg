@@ -1,3 +1,5 @@
+import { placeCategoryName } from "./categories";
+import { kindTopic } from "./topics";
 import type { Place } from "./types";
 
 /** The part of the city a place is in, as locals say it: its neighbourhood, else the legacy area text, else "". */
@@ -18,4 +20,9 @@ export function placeTagSlugs(place: Pick<Place, "labels">): string[] {
 /** What topic rules need from a place. */
 export function topicSubject(place: Pick<Place, "category" | "labels">) {
   return { category: place.category, tagSlugs: placeTagSlugs(place) };
+}
+
+/** What we call the place: "Coffee shop" when its tags say so, else its category ("Food"). */
+export function placeKind(place: Pick<Place, "category" | "categoryName" | "labels">): string {
+  return kindTopic(topicSubject(place))?.kind ?? placeCategoryName(place);
 }

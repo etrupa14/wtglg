@@ -1,9 +1,11 @@
 import "server-only";
-import { getDestination, getNeighbourhood, listPlaces, type DestinationSummary, type PublicNeighbourhood } from "../data";
-import { TOPICS, getTopic, isIndexable, matchesTopic, topicDescription, topicIntro, type Topic, type TopicCopyContext } from "../topics";
+import { getDestination, getNeighbourhood, getNeighbourhoodCentre, listDestinations, listNearbyPlaces, listPlaces, type DestinationSummary, type PublicNeighbourhood } from "../data";
+import { TOPICS, getTopic, indexableTopics, matchesTopic, topicDescription, topicIntro, topicLinks, type Topic, type TopicCopyContext } from "../topics";
 import type { Place } from "../types";
 import { placeArea, topicSubject } from "../where";
+import { pickNearby, type NearbyEntry } from "./nearby";
 import { neighbourhoodPath, topicPath } from "./pages";
+import { whyWeLikeIt } from "./note";
 import { buildStory, type StoryEntry } from "./story";
 
 /**
@@ -28,13 +30,17 @@ export type Landing = {
   entries: StoryEntry[];
   /** Qualifying places with nothing to say yet: a small "Also around here" line, never counted for indexing. */
   others: Place[];
-  /** Indexable from 3 entries (places with a note); fewer: noindex, follow. */
+  /** Neighbourhood pages: the same kind of place a short walk or ride outside it. Never counted for indexing. */
+  nearby: NearbyEntry[];
+  /** Indexable from 3 entries (places with a note), unless it repeats another page here (indexableTopics); else noindex, follow. */
   indexable: boolean;
   related: { label: string; href: string; count: number }[];
   breadcrumbs: { name: string; path: string }[];
 };
 
 const WHERE_TO_GO = "where-to-go";
+/** "Near Buting": this far from the middle of its places. */
+const NEAR_KM = 2;
 
 /** Never by popularity: staff picks and owner-checked pages first, then what changed most recently. */
 function pickScore(p: Place): number {
@@ -86,6 +92,9 @@ export async function getLanding(citySlug: string, topicSlug: string | null, nei
   const ctx = copyContext(entries.length ? entries.map((e) => e.place) : places, city.name, neighbourhood?.name);
   const path = neighbourhood ? neighbourhoodPath(city.slug, neighbourhood.slug, topic.slug) : topicPath(city.slug, topic.slug);
 
+  const centre = neighbourhood ? await getNeighbourhoodCentre(city.slug, neighbourhood.slug) : null;
+  const nearby = neighbourhood && centre ? pickNearby(await listNearbyPlaces(centre, { radiusKm: NEAR_KM }), topic, { city: city.slug, neighbourhood: neighbourhood.slug }, await listDestinations()) : [];
+
   // Internal links: the same topic in each neighbourhood (city pages), other topics here.
   const related: Landing["related"] = [];
   if (!neighbourhood) {
@@ -95,10 +104,8 @@ export async function getLanding(citySlug: string, topicSlug: string | null, nei
       related.push({ label: topic.slug === WHERE_TO_GO ? h.name : `${topic.label} in ${h.name}`, href: neighbourhoodPath(city.slug, slug, topic.slug), count: h.count });
     }
   }
-  for (const other of TOPICS) {
-    if (other.slug === topic.slug) continue;
-    const count = inScope.filter((p) => matchesTopic(other, topicSubject(p))).length;
-    if (!count) continue;
+  const elsewhere = TOPICS.filter((t) => t.slug !== topic.slug).map((t) => ({ topic: t, count: inScope.filter((p) => matchesTopic(t, topicSubject(p))).length }));
+  for (const { topic: other, count } of topicLinks(elsewhere)) {
     const href = neighbourhood ? neighbourhoodPath(city.slug, neighbourhood.slug, other.slug) : other.slug === WHERE_TO_GO ? `/${city.slug}` : topicPath(city.slug, other.slug);
     related.push({ label: other.label, href, count });
   }
@@ -121,7 +128,8 @@ export async function getLanding(citySlug: string, topicSlug: string | null, nei
     description: topicDescription(topic, ctx),
     entries,
     others,
-    indexable: isIndexable(entries.length),
+    nearby,
+    indexable: indexableTopics(inScope.map((p) => ({ id: p.id, subject: topicSubject(p), noted: !!whyWeLikeIt(p) }))).has(topic.slug),
     related,
     breadcrumbs,
   };

@@ -40,6 +40,9 @@ test("robots.txt keeps private pages out and points at the sitemap", async ({ re
   const sitemap = await (await request.get("/sitemap.xml")).text();
   expect(sitemap).toContain("/siargao</loc>");
   expect(sitemap).not.toContain("secret-beach-unverified");
+  // The cafés page was folded into coffee: a real redirect, so search engines follow it.
+  const cafes = await request.get("/pasig/buting/cafes", { maxRedirects: 0 });
+  expect([cafes.status(), cafes.headers().location]).toEqual([308, "/pasig/buting/coffee"]);
 });
 
 test("search a destination, open a place, add it to a plan and get a route", async ({ page }) => {
