@@ -32,14 +32,15 @@ function landing(places: Place[]): Landing {
     neighbourhood: null,
     topic,
     where: "Pasig",
-    title: "Coffee in Pasig",
-    heading: "Good coffee in Pasig",
+    title: "Coffee shops in Pasig",
+    heading: "Where to have coffee in Pasig",
     intro: "Coffee around Pasig for people who care how it's brewed.",
     description: "",
     entries,
     others,
+    nearby: [],
     indexable: entries.length >= 3,
-    related: [{ label: "Cafés", href: "/pasig/cafes", count: 4 }],
+    related: [{ label: "Date ideas", href: "/pasig/date-ideas", count: 4 }],
     breadcrumbs: [{ name: "Pasig", path: "/pasig" }, { name: "Coffee", path: "/pasig/coffee" }],
   };
 }
@@ -77,8 +78,8 @@ describe("story landing page", () => {
   });
 
   it("H1 and eyebrow, then 'More in Pasig'", () => {
-    expect(html).toContain('<h1 class="story-title">Good coffee in Pasig</h1>');
-    expect(html).toMatch(/class="landing-eyebrow"><svg[^>]*>[\s\S]*<\/svg>Coffee</);
+    expect(html).toContain('<h1 class="story-title">Where to have coffee in Pasig</h1>');
+    expect(html).toMatch(/class="landing-eyebrow"><svg[^>]*>[\s\S]*<\/svg>Coffee shops</);
     expect(html).toContain("More in Pasig");
   });
 

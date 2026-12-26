@@ -1,12 +1,12 @@
 # SEO
 
-> Search pages for real searches, such as "coffee in Pasig", "date ideas in Pasig" or "where to go in Buting". They are built only from approved, non-chain places and read like a short zine article: text only, no photos. A background job keeps a 0–100 score per place, keeps each page's place list and indexability, refreshes caches and the sitemap, and pings IndexNow.
+> Search pages for real searches, such as "coffee shops in Pasig", "date ideas in Pasig" or "where to go in Buting". They are built only from approved, non-chain places and read like a short zine article: text only, no photos. A background job keeps a 0–100 score per place, keeps each page's place list and indexability, refreshes caches and the sitemap, and pings IndexNow.
 
 ## Routes and the 3-place rule
 
 | URL | What |
 |---|---|
-| `/<city>/<topic>` | Topic in a city ("Coffee in Pasig"). `/<city>/where-to-go` redirects to `/<city>` |
+| `/<city>/<topic>` | Topic in a city ("Coffee shops in Pasig"). `/<city>/where-to-go` redirects to `/<city>` |
 | `/<city>/<neighbourhood>` | "Where to go in Buting, Pasig" |
 | `/<city>/<neighbourhood>/<topic>` | "Coffee in Buting, Pasig". `/…/where-to-go` redirects to the neighbourhood page |
 | `/<city>/<place>` | Place page (unchanged URL) |
@@ -23,6 +23,8 @@
 - A numbered list (`ol.story-list`): big number, the place name as an H2 linked to the place page, its neighbourhood, the "why we like it" line, a facts row (price tag, up to 3 tag chips with icons — the topic's own tags first — and hours when set), and "See the place →".
 - **No photo boxes at all**: no images, no placeholders (`buildStory` strips photos from the places).
 - **Places without a line**: one small "Also around here: A, B" line under the list (chosen over omitting them: they stay reachable, and a page whose places have no notes yet isn't blank). They are never numbered, never in the ItemList, never counted.
+- **Neighbourhood pages: "Also near Buting"** (`lib/seo/nearby.ts`): up to 4 places of the same kind within 2 km of the middle of the neighbourhood's places, across city borders, with a rough walk or drive time. They never count toward the 3-place rule.
+- Coffee pages: title "Coffee shops in Buting, Pasig", H1 "Where to have coffee in Buting, Pasig" (the two ways people search).
 - Then "More in Pasig" / "More around Buting".
 - Zine look (`web/src/styles/zine.css`, `.story-*`): paper ground, thick numbers, a 3px ink rule under the header and 2px ink rules between entries, no stickers.
 - Structured data: ItemList of the numbered places (position, name, url, **no image**) + BreadcrumbList. Share card: always the brand card.
@@ -34,8 +36,7 @@ Every rule excludes places tagged `chain`. Each topic has a title, heading and l
 
 | Topic | Rule |
 |---|---|
-| coffee | food + specialty-coffee / pour-over / espresso-bar / roasts-in-house / single-origin / local-beans |
-| cafes | coffee tags, matcha-tea or baked-in-house |
+| coffee | food + specialty-coffee / pour-over / espresso-bar / roasts-in-house / single-origin / local-beans / matcha-tea. `cafes` was folded in (2026-12-27: same places, competing pages); `/…/cafes` redirects here (308, `TOPIC_REDIRECTS` in `next.config.ts`) |
 | date-ideas | tag date-night (any category) |
 | food-trip | food |
 | street-food | food + street-food |
@@ -43,12 +44,21 @@ Every rule excludes places tagged `chain`. Each topic has a title, heading and l
 | courts-and-gyms | sports |
 | basketball-courts | sports + basketball |
 | badminton-courts | sports + badminton |
+| volleyball-courts, tennis-courts, futsal-courts, boxing-gyms, climbing-gyms, swimming-pools, running-spots | sports + volleyball / tennis / futsal-football / boxing-muay-thai / climbing / swimming / running-track |
 | gyms | sports + weights-gym-floor / functional-training / boxing-muay-thai / climbing |
 | clothing-shops | clothing |
 | thrift-shops | clothing + thrift-ukay-ukay |
 | streetwear | clothing + streetwear |
 | gigs | events |
 | where-to-go | everything (non-chain) |
+
+**Detail topics** (`detail: true`, after the main ones; owner decision 2026-12-27: every kind of place, not just coffee): work-and-study, barkada, with-kids, pet-friendly, solo, quiet-places, cozy-places, lively-places, photo-spots, hole-in-the-wall, local-favourites, wheelchair-access, budget-eats, fancy-dinners, bakeries, filipino-food, home-cooking, healthy-food, halal-food, eat-all-you-can, bars, rooftops, videoke, live-music, open-mic, vintage-shops, sneaker-shops, local-brands, tailors, workwear, plus-sizes.
+- Every tag either has a page or is in `FACT_TAGS` (parking, aircon, showers…: shown on the place, no page). A test fails when a new reference tag is in neither. Tags an admin adds in Settings have no page until added to `topics.ts`.
+- **No copies**: a detail page listing exactly the places another page in the same city or neighbourhood lists is `noindex` and out of the sitemap (`indexableTopics`, shared by the job and the page).
+- City and landing pages link to at most ~10 topics: the main ones, then the fullest details (`topicLinks`). The rest are reached from the tag chips.
+
+**What a place is called** (`kindTopic`, `placeKind` in `lib/where.ts`): the first topic with a `kind` its tags fit ("Coffee shop", "Basketball court"), else its category ("Food"). Used on cards, "What's next?", Near me, the place page and its title.
+**Tag chips are links** on the place page when a topic page uses that tag (`tagTopics`: Espresso bar → coffee, Date night → date-ideas). The city page lists its topics at the top ("What are you after?") and its neighbourhoods at the bottom.
 
 Home intents map to topics: Eat → food-trip, Coffee → coffee, Date → date-ideas, Catch a gig → gigs, Play → courts-and-gyms, Shop → clothing-shops.
 
@@ -118,7 +128,7 @@ SEO uses (place JSON-LD `image`, the place share card, the score's photo factors
 
 ## Metadata
 
-- Titles: "Yohannes Cafe, Buting, Pasig — wtggrlg" and "Coffee in Pasig — wtggrlg". `metadataBase` comes from `APP_URL`.
+- Titles: "Yohannes Cafe, coffee shop in Buting, Pasig — wtggrlg" and "Coffee shops in Pasig — wtggrlg". `metadataBase` comes from `APP_URL`.
 - Canonicals are set on place, landing and city pages.
 - OG image: `[city]/[place]/opengraph-image.tsx` uses a permitted cover, else the brand card.
 - JSON-LD: LocalBusiness subtypes (CafeOrCoffeeShop, Restaurant, ExerciseGym, SportsActivityLocation, ClothingStore, BarOrPub, MusicVenue), BreadcrumbList and ItemList (landing pages; name + url, no image).

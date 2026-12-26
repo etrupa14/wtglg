@@ -5,10 +5,10 @@ import { MapPin } from "lucide-react";
 import { PlaceCard } from "@/components/PlaceCard";
 import { PoseWtg } from "@/components/brand/Poses";
 import { TopicIcon } from "@/components/TopicIcon";
-import { getDestination, getNeighbourhood, getNeighbourhoodCentre, getPlace, listDestinations, listNearbyPlaces, listPlaces, placeCategoryName } from "@/lib/data";
+import { getDestination, getNeighbourhood, getNeighbourhoodCentre, getPlace, listDestinations, listNearbyPlaces, listPlaces } from "@/lib/data";
 import { travelEstimate } from "@/lib/maps";
 import { INTENTS, getIntent, getTopic, matchesTopic } from "@/lib/topics";
-import { topicSubject } from "@/lib/where";
+import { placeKind, topicSubject } from "@/lib/where";
 import { NearMe } from "./NearMe";
 
 export const metadata: Metadata = { title: "Near me", robots: { index: false, follow: true } };
@@ -140,7 +140,7 @@ async function NearResults({ searchParams }: { searchParams: PageProps<"/near">[
                 key={place.id}
                 place={place}
                 destinationName={cityName.get(place.destinationSlug) ?? place.destinationSlug}
-                detail={[placeCategoryName(place), `${t.distance} · ${t.time}`, place.destinationSlug !== start.citySlug ? cityName.get(place.destinationSlug) : undefined].filter(Boolean).join(" · ")}
+                detail={[placeKind(place), `${t.distance} · ${t.time}`, place.destinationSlug !== start.citySlug ? cityName.get(place.destinationSlug) : undefined].filter(Boolean).join(" · ")}
               />
             );
           })}

@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { BadgeCheck, Gem, Store, Users } from "lucide-react";
-import { placeCategoryName } from "@/lib/categories";
 import type { Place } from "@/lib/types";
-import { placeArea } from "@/lib/where";
+import { placeArea, placeKind } from "@/lib/where";
 import { AddButton } from "./AddButton";
 import { PhotoView } from "./PhotoView";
 import { OWNER_VERIFIED_HINT } from "./PlaceTags";
@@ -33,7 +32,7 @@ export function PlaceCard({ place, destinationName, detail }: { place: Place; de
             Owner verified
           </span>
         )}
-        <span className="pcard-meta">{detail ?? [placeCategoryName(place), placeArea(place)].filter(Boolean).join(" · ")}</span>
+        <span className="pcard-meta">{detail ?? [placeKind(place), placeArea(place)].filter(Boolean).join(" · ")}</span>
       </Link>
     </li>
   );

@@ -408,7 +408,8 @@ function latePhotos(executor: Pick<typeof db, "select">, invite: Pick<InviteRow,
     .where(
       and(
         eq(photos.placeId, invite.placeId),
-        gt(photos.createdAt, invite.createdAt),
+        // Compared in the database: a JS date drops the microseconds, so a photo from just before the link could look newer.
+        gt(photos.createdAt, executor.select({ at: businessInvites.createdAt }).from(businessInvites).where(eq(businessInvites.id, invite.id))),
         isNotNull(photos.processedAt),
         ne(photos.status, "rejected"),
         or(eq(photos.status, "approved"), ne(user.role, "collaborator")),

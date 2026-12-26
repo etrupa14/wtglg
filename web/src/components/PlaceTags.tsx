@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { BadgeCheck, Store } from "lucide-react";
 import type { PlaceLabel } from "@/lib/types";
 import { shortTagLabel } from "@/lib/places/tag-rules";
@@ -17,8 +18,11 @@ export function PriceMark({ labels }: { labels: PlaceLabel[] }) {
   );
 }
 
-/** A place's tags under their group headings (Good for, Vibe, ...). Pick-one tags are left to PriceMark. */
-export function PlaceTags({ labels }: { labels: PlaceLabel[] }) {
+/**
+ * A place's tags under their group headings (Good for, Vibe, ...). Pick-one tags are left to PriceMark.
+ * `links`: tag slug -> the page with more like it ("Espresso bar" -> /pasig/coffee).
+ */
+export function PlaceTags({ labels, links = {} }: { labels: PlaceLabel[]; links?: Record<string, string> }) {
   const groups: { slug: string; label: string; tags: PlaceLabel[] }[] = [];
   for (const l of labels) {
     if (l.single) continue;
@@ -35,9 +39,18 @@ export function PlaceTags({ labels }: { labels: PlaceLabel[] }) {
           <dd>
             <ul className="place-labels">
               {g.tags.map((t) => (
-                <li key={t.slug} className="place-label">
-                  <TagIcon icon={t.icon} />
-                  {t.label}
+                <li key={t.slug} className={links[t.slug] ? undefined : "place-label"}>
+                  {links[t.slug] ? (
+                    <Link href={links[t.slug]} className="place-label place-label-link">
+                      <TagIcon icon={t.icon} />
+                      {t.label}
+                    </Link>
+                  ) : (
+                    <>
+                      <TagIcon icon={t.icon} />
+                      {t.label}
+                    </>
+                  )}
                 </li>
               ))}
             </ul>

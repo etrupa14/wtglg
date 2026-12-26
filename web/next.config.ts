@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { contentSecurityPolicy } from "./src/lib/csp";
+import { TOPIC_REDIRECTS } from "./src/lib/topics";
 
 // Conservative CSP (see src/lib/csp.ts). A nonce-based script-src needs every page rendered per request, which would
 // defeat the static shell / cache components this app relies on, so scripts are deliberately left unrestricted.
@@ -10,6 +11,13 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  // A real 308, which a redirect inside a prerendered page can't send (it becomes a 200 with a refresh tag).
+  async redirects() {
+    return Object.entries(TOPIC_REDIRECTS).flatMap(([from, to]) => [
+      { source: `/:city/${from}`, destination: `/:city/${to}`, permanent: true },
+      { source: `/:city/:hood/${from}`, destination: `/:city/:hood/${to}`, permanent: true },
+    ]);
+  },
   async headers() {
     return [
       {
