@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { connection } from "next/server";
 import { getSitemapData, type SitemapData } from "@/lib/data";
 import { absoluteUrl } from "@/lib/site";
 
@@ -22,5 +23,7 @@ export function buildSitemap(data: SitemapData): MetadataRoute.Sitemap {
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  // Not at build time: the image is built without the database, so each deploy would ship a sitemap with only the home page.
+  await connection();
   return buildSitemap(await getSitemapData());
 }
