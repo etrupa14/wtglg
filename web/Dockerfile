@@ -23,6 +23,7 @@ COPY package.json drizzle.config.ts ./
 COPY drizzle ./drizzle
 COPY src/db ./src/db
 COPY src/lib/types.ts src/lib/categories.ts ./src/lib/
+COPY src/lib/photos/source.ts ./src/lib/photos/
 COPY scripts/seed.ts scripts/connect.ts scripts/reference-data.ts ./scripts/
 CMD ["npx", "drizzle-kit", "migrate"]
 
