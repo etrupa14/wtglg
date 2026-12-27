@@ -4,7 +4,7 @@
  */
 import { CAFE_TAGS, matchesTopic } from "../topics";
 import type { Photo, Place } from "../types";
-import { placeArea, topicSubject } from "../where";
+import { placeArea, placeTagSlugs } from "../where";
 
 export type JsonLd = Record<string, unknown>;
 
@@ -12,7 +12,7 @@ type City = { name: string; slug: string; province: string };
 
 /** The schema.org LocalBusiness subtype for a place, from its category and tags. */
 export function businessType(place: Pick<Place, "category" | "labels">): string {
-  const subject = topicSubject(place);
+  const subject = { category: place.category, tagSlugs: placeTagSlugs(place) };
   const has = (...slugs: string[]) => slugs.some((s) => subject.tagSlugs.includes(s));
   switch (place.category) {
     case "food":

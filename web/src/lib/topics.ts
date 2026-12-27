@@ -658,8 +658,8 @@ export function getTopic(slug: string): Topic | undefined {
   return TOPICS.find((t) => t.slug === slug);
 }
 
-/** The minimum a place needs for a topic rule: its category and its tag slugs. */
-export type TopicSubject = { category: string; tagSlugs: readonly string[] };
+/** The minimum a place needs for a topic rule: its category and its tag slugs. `text` (its description) only helps name it. */
+export type TopicSubject = { category: string; tagSlugs: readonly string[]; text?: string };
 
 export function isChain(subject: Pick<TopicSubject, "tagSlugs">): boolean {
   return subject.tagSlugs.includes(CHAIN_TAG);
@@ -679,9 +679,22 @@ export function topicsFor(subject: TopicSubject): string[] {
   return TOPICS.filter((t) => matchesTopic(t, subject)).map((t) => t.slug);
 }
 
-/** The most specific thing the place is, from its tags: the first topic with a `kind` it fits. Undefined = just its category. */
+/** Where a kind's own word ("badminton") first shows up in the text; Infinity when it doesn't. */
+function firstMention(kind: string, text: string): number {
+  const at = text.search(new RegExp(`\\b${kind.split(" ")[0]}`, "i"));
+  return at < 0 ? Infinity : at;
+}
+
+/**
+ * The most specific thing the place is, from its tags: the first topic with a `kind` it fits. A sports place with several
+ * (basketball, badminton) is named after the one its description mentions first. Undefined = just its category.
+ */
 export function kindTopic(subject: TopicSubject): (Topic & { kind: string }) | undefined {
-  return TOPICS.find((t): t is Topic & { kind: string } => t.kind !== undefined && matchesTopic(t, subject));
+  const fits = TOPICS.filter((t): t is Topic & { kind: string } => t.kind !== undefined && matchesTopic(t, subject));
+  if (subject.category !== "sports" || !subject.text) return fits[0];
+  let best = fits[0];
+  for (const t of fits.slice(1)) if (firstMention(t.kind, subject.text) < firstMention(best.kind, subject.text)) best = t;
+  return best;
 }
 
 /** Which topic page each of the place's tags leads to ("espresso-bar" -> "coffee"). Tags without a page are left out. */
@@ -855,6 +868,6 @@ export function topicIntro(topic: Topic, c: TopicCopyContext): string {
 /** Meta description: short, specific, in the voice. */
 export function topicDescription(topic: Topic, c: TopicCopyContext): string {
   const named = c.names.slice(0, 2);
-  const lead = named.length ? `${list(named)}${c.count > named.length ? ` and ${c.count - named.length} more` : ""}.` : "";
+  const lead = named.length ? `${c.count > named.length ? `${named.join(", ")} and ${c.count - named.length} more` : list(named)}.` : "";
   return `${topic.lede(c)} ${lead}`.trim().slice(0, 300);
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { tagGroups } from "../../scripts/reference-data";
-import { CHAIN_TAG, FACT_TAGS, INTENTS, MIN_INDEXABLE_PLACES, TOPICS, TOPIC_SLUGS, getTopic, groupWhatsNext, indexableTopics, isIndexable, kindTopic, matchesTopic, tagTopics, topicIntro, topicLinks, topicsFor } from "./topics";
+import { CHAIN_TAG, FACT_TAGS, INTENTS, MIN_INDEXABLE_PLACES, TOPICS, TOPIC_SLUGS, getTopic, groupWhatsNext, indexableTopics, isIndexable, kindTopic, matchesTopic, tagTopics, topicDescription, topicIntro, topicLinks, topicsFor } from "./topics";
 
 const food = (...tagSlugs: string[]) => ({ category: "food", tagSlugs });
 const sports = (...tagSlugs: string[]) => ({ category: "sports", tagSlugs });
@@ -30,6 +30,11 @@ describe("topic registry", () => {
     expect(kindTopic(food("matcha-tea"))?.kind).toBe("Coffee shop");
     expect(kindTopic(sports("basketball"))?.kind).toBe("Basketball court");
     expect(kindTopic(food("date-night"))).toBeUndefined();
+    // Several sports: the description says which one it is known for, whatever order the tags are in.
+    const courts = sports("basketball", "badminton", "volleyball");
+    expect(kindTopic({ ...courts, text: "Your next Badminton spot. There's basketball too." })?.kind).toBe("Badminton court");
+    expect(kindTopic({ ...courts, text: "Great parking." })?.kind).toBe("Basketball court");
+    expect(kindTopic({ ...sports("basketball"), text: "Badminton next door." })?.kind).toBe("Basketball court");
     expect(kindTopic(food(CHAIN_TAG, "specialty-coffee"))).toBeUndefined();
   });
 
@@ -163,5 +168,15 @@ describe("intro copy", () => {
     expect(topicIntro(getTopic("coffee")!, { ...base, prices: ["₱₱ Mid-range"] })).toMatch(/Price-wise, mostly ₱₱ Mid-range\./);
     expect(topicIntro(getTopic("coffee")!, { ...base, withHours: 2 })).toMatch(/2 of the 3 list their hours\./);
     expect(topicIntro(getTopic("coffee")!, { ...base, count: 1, names: ["A"], prices: ["₱"] })).not.toMatch(/Price-wise/);
+  });
+});
+
+describe("topicDescription", () => {
+  it("joins the names and the rest with one 'and'", () => {
+    const describe = (names: string[], count: number) =>
+      topicDescription(getTopic("coffee")!, { where: "Pasig", names, count, neighbourhoods: [], tags: [] } as unknown as Parameters<typeof topicDescription>[1]);
+    expect(describe(["A", "B", "C"], 3)).toMatch(/ A, B and 1 more\.$/);
+    expect(describe(["A", "B"], 2)).toMatch(/ A and B\.$/);
+    expect(describe(["A"], 1)).toMatch(/ A\.$/);
   });
 });
