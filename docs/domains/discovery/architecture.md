@@ -61,6 +61,7 @@ flowchart TB
 | `PlaceList` | `web/src/components/PlaceList.tsx` | Filter chips (All, categories present in this destination, Hidden gems if any) as links to `?category=`; tag chips with their 16 px icons; empty states with the wtg brand pose: "Nothing here for that yet. Try another filter." or, with no places at all, "Nothing around here yet. Know a spot? Suggest it." (links to /suggest). Cards show "Owner verified" (store icon) under the name when the business approved its page. Uses `useSearchParams`, so the page wraps it in `<Suspense>` with an unfiltered fallback. |
 | `PlaceCard` | `web/src/components/PlaceCard.tsx` | Cover photo (first approved photo) or tinted placeholder, gem/community badge, Add button on the photo, name + `category · area` (or a distance detail) |
 | `PhotoView` | `web/src/components/PhotoView.tsx` | `<img>` (lazy unless eager) or placeholder with the category icon |
+| `PhotoStrip` | `web/src/components/PhotoStrip.tsx` | The sideways photo row (place page, business preview). Touch swipes it; a mouse drags it or uses the arrows, which only show on devices with a mouse and when there is more to see; focus it to scroll with the keyboard |
 | `PlaceActions` | `web/src/components/PlaceActions.tsx` | Sticky bar: Navigate (`directionsUrl`), Add to plan / In your plan, toast |
 | `plan-item.ts` | `web/src/components/plan-item.ts` | Snapshot of a place kept in a plan |
 | Map helpers | `web/src/lib/maps.ts` | `directionsUrl`, `routeUrls` (≤9 waypoints per link), `distanceKm`, `formatDistance` |

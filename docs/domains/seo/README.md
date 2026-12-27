@@ -57,7 +57,7 @@ Every rule excludes places tagged `chain`. Each topic has a title, heading and l
 - **No copies**: a detail page listing exactly the places another page in the same city or neighbourhood lists is `noindex` and out of the sitemap (`indexableTopics`, shared by the job and the page).
 - City and landing pages link to at most ~10 topics: the main ones, then the fullest details (`topicLinks`). The rest are reached from the tag chips.
 
-**What a place is called** (`kindTopic`, `placeKind` in `lib/where.ts`): the first topic with a `kind` its tags fit ("Coffee shop", "Basketball court"), else its category ("Food"). Used on cards, "What's next?", Near me, the place page and its title.
+**What a place is called** (`kindTopic`, `placeKind` in `lib/where.ts`): the first topic with a `kind` its tags fit ("Coffee shop", "Basketball court"), else its category ("Food"). A sports place with several sports is named after the one its description mentions first (Double Play has basketball too, but it is a badminton court to the people who go). Used on cards, "What's next?", Near me, the place page and its title.
 **Tag chips are links** on the place page when a topic page uses that tag (`tagTopics`: Espresso bar → coffee, Date night → date-ideas). The city page lists its topics at the top ("What are you after?") and its neighbourhoods at the bottom.
 
 Home intents map to topics: Eat → food-trip, Coffee → coffee, Date → date-ideas, Catch a gig → gigs, Play → courts-and-gyms, Shop → clothing-shops.

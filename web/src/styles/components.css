@@ -374,6 +374,25 @@ svg.lucide { flex: none; }
 .strip { display: grid; grid-auto-flow: column; grid-auto-columns: 86%; gap: var(--space-3); overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: var(--space-4); padding: var(--space-3) var(--space-4); scrollbar-width: none; }
 .strip::-webkit-scrollbar { display: none; }
 .strip > figure { margin: 0; scroll-snap-align: start; }
+/* With a mouse: drag the photos, or use the arrows. Touch keeps the plain swipe. */
+.strip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.strip[data-dragging] { scroll-snap-type: none; user-select: none; }
+.strip-wrap { position: relative; }
+.strip-arrow {
+  display: none; position: absolute; top: 50%; translate: 0 -50%; place-items: center; width: 44px; height: 44px; padding: 0;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--ink); cursor: pointer;
+}
+.strip-arrow:hover { background: var(--surface-alt); }
+.strip-arrow:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.strip-arrow:disabled { visibility: hidden; }
+.strip-arrow svg { width: 22px; height: 22px; }
+.strip-prev { left: var(--space-6); }
+.strip-next { right: var(--space-6); }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .strip[data-scrolls] { cursor: grab; }
+  .strip[data-dragging] { cursor: grabbing; }
+  .strip-arrow { display: grid; }
+}
 .strip-photo { aspect-ratio: 4 / 5; border-radius: var(--radius-xl); overflow: hidden; }
 .strip-photo .ph svg { width: 36px; height: 36px; }
 .strip figcaption { padding: var(--space-2) var(--space-1) 0; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }

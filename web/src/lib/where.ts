@@ -18,11 +18,11 @@ export function placeTagSlugs(place: Pick<Place, "labels">): string[] {
 }
 
 /** What topic rules need from a place. */
-export function topicSubject(place: Pick<Place, "category" | "labels">) {
-  return { category: place.category, tagSlugs: placeTagSlugs(place) };
+export function topicSubject(place: Pick<Place, "category" | "labels" | "description">) {
+  return { category: place.category, tagSlugs: placeTagSlugs(place), text: place.description };
 }
 
 /** What we call the place: "Coffee shop" when its tags say so, else its category ("Food"). */
-export function placeKind(place: Pick<Place, "category" | "categoryName" | "labels">): string {
+export function placeKind(place: Pick<Place, "category" | "categoryName" | "labels" | "description">): string {
   return kindTopic(topicSubject(place))?.kind ?? placeCategoryName(place);
 }

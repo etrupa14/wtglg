@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Clock, ExternalLink, Gem, Globe, Lightbulb, LinkIcon, Mail, MapPin, Phone, ShieldCheck } from "lucide-react";
+import { PhotoStrip } from "@/components/PhotoStrip";
 import { PhotoView } from "@/components/PhotoView";
 import { getPreview } from "@/lib/invites";
 import { LEGAL } from "@/lib/legal";
@@ -113,7 +114,7 @@ async function PreviewContent({ params }: { params: PageProps<"/preview/[token]"
       </header>
 
       <article className="place bi-place" aria-label="Your listing, as visitors would see it">
-        <div className="strip" aria-label={`Photos of ${place.name}`}>
+        <PhotoStrip label={`Photos of ${place.name}`}>
           {strip.map((photo, i) => (
             <figure key={photo.id}>
               <div className="strip-photo">
@@ -121,7 +122,7 @@ async function PreviewContent({ params }: { params: PageProps<"/preview/[token]"
               </div>
             </figure>
           ))}
-        </div>
+        </PhotoStrip>
         <div className="place-text">
           <h2 className="place-title">{place.name}</h2>
           <p className="place-line">{[place.categoryName, [place.area, place.destinationName].filter(Boolean).join(", ")].join(" · ")}</p>

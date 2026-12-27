@@ -3,6 +3,7 @@ import { ArrowLeft, Clock, Gem, Lightbulb, MapPin, Users } from "lucide-react";
 import { AddPhoto } from "../[place]/AddPhoto";
 import { JsonLd } from "@/components/JsonLd";
 import { OwnerVerifiedBadge, PlaceTags, PriceMark, VerifiedBadge } from "@/components/PlaceTags";
+import { PhotoStrip } from "@/components/PhotoStrip";
 import { PhotoView } from "@/components/PhotoView";
 import { PlaceActions } from "@/components/PlaceActions";
 import { SuggestEditLink } from "@/components/SuggestEditLink";
@@ -35,7 +36,7 @@ export function PlaceView({ place, destination }: { place: Place; destination: D
       <article className="place">
         <Link href={`/${destination.slug}`} className="back-link"><ArrowLeft aria-hidden />{destination.name}</Link>
 
-        <div className="strip" aria-label={`Photos of ${place.name}`}>
+        <PhotoStrip label={`Photos of ${place.name}`}>
           {(place.photos.length ? place.photos : [NO_PHOTO]).map((photo, i) => (
             <figure key={photo.id}>
               <div className="strip-photo">
@@ -55,7 +56,7 @@ export function PlaceView({ place, destination }: { place: Place; destination: D
               )}
             </figure>
           ))}
-        </div>
+        </PhotoStrip>
 
         {place.photos.length > 0 && (
           <p className="photo-rights">
