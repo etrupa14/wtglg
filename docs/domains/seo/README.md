@@ -133,6 +133,7 @@ SEO uses (place JSON-LD `image`, the place share card, the score's photo factors
 - OG image: `[city]/[place]/opengraph-image.tsx` uses a permitted cover, else the brand card.
 - JSON-LD: LocalBusiness subtypes (CafeOrCoffeeShop, Restaurant, ExerciseGym, SportsActivityLocation, ClothingStore, BarOrPub, MusicVenue), BreadcrumbList and ItemList (landing pages; name + url, no image).
 - `app/sitemap.ts` has lastmod. It is rendered on request (`connection()`), never at build: the Docker image is built without the database, so a prerendered sitemap listed only the home page after each deploy.
+- **Who we are**: `/about` ("What is wtggrlg?") and the home page carry WebSite + Organization data (`siteJsonLd`: name, what it is short for, logo, contact email). Add `sameAs` once social pages exist. The home page is canonical at `/`, whatever follows the `?`. `about` is a reserved city slug.
 - `app/robots.ts` disallows `/admin`, `/plans`, `/p/`, `/preview` and `/api/`.
 
 ## Admin

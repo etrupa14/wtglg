@@ -16,6 +16,7 @@ export function buildSitemap(data: SitemapData): MetadataRoute.Sitemap {
   const newest = [...data.cities.map((c) => c.lastmod), ...data.pages.map((p) => p.lastmod)].filter((d): d is string => Boolean(d)).sort().at(-1) ?? null;
   return [
     entry("/", newest, 1),
+    entry("/about", null, 0.5),
     ...data.cities.map((c) => entry(`/${c.slug}`, c.lastmod, 0.8)),
     ...data.pages.map((p) => entry(p.path, p.lastmod, 0.7)),
     ...data.places.map((p) => entry(p.path, p.lastmod, 0.6)),

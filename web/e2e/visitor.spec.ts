@@ -33,6 +33,16 @@ test("an intent opens results near the city typed in, nearest first", async ({ p
   await expect(page.getByRole("link", { name: "Coffee" })).toHaveAttribute("href", /intent=coffee/);
 });
 
+test("the footer leads to About, and the home page tells search engines who we are", async ({ page }) => {
+  await page.goto("/?intent=coffee");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /^https?:\/\/[^/?]+\/?$/);
+  const data = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent())!);
+  expect(data.map((d: { "@type": string }) => d["@type"])).toEqual(["WebSite", "Organization"]);
+  await page.getByRole("contentinfo").getByRole("link", { name: "About" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "What is wtggrlg?" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Siargao" })).toBeVisible();
+});
+
 test("robots.txt keeps private pages out and points at the sitemap", async ({ request }) => {
   const robots = await (await request.get("/robots.txt")).text();
   for (const path of ["/admin", "/plans", "/p/", "/preview", "/api/"]) expect(robots).toContain(`Disallow: ${path}`);
