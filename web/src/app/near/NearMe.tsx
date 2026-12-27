@@ -4,11 +4,10 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { PlaceCard } from "@/components/PlaceCard";
 import { PoseGr, PoseWtg } from "@/components/brand/Poses";
-import { placeCategoryName } from "@/lib/categories";
 import { distanceKm, travelEstimate } from "@/lib/maps";
 import { getIntent, getTopic, matchesTopic } from "@/lib/topics";
 import type { Place } from "@/lib/types";
-import { topicSubject } from "@/lib/where";
+import { placeKind, topicSubject } from "@/lib/where";
 
 type State = { kind: "asking" } | { kind: "denied" } | { kind: "ready"; nearby: { place: Place; km: number }[] };
 
@@ -77,7 +76,7 @@ export function NearMe({ places, destinationNames, intent }: { places: Place[]; 
             key={place.id}
             place={place}
             destinationName={destinationNames[place.destinationSlug] ?? place.destinationSlug}
-            detail={`${placeCategoryName(place)} · ${travelEstimate(km).distance} · ${travelEstimate(km).time}`}
+            detail={`${placeKind(place)} · ${travelEstimate(km).distance} · ${travelEstimate(km).time}`}
           />
         ))}
       </ul>

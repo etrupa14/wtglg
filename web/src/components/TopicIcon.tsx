@@ -1,4 +1,4 @@
-import { Basketball, Coffee, Compass, CupSoda, Drumstick, Dumbbell, Heart, Mic, Moon, Recycle, Shirt, Shuttlecock, Store, Utensils, type LucideIcon } from "lucide-react";
+import { Basketball, BoxingGlove, Coffee, Compass, CupSoda, Drumstick, Dumbbell, Football, Footprints, Heart, Mic, Moon, Mountain, Recycle, Shirt, Shuttlecock, Store, TennisBall, Utensils, Volleyball, Waves, type LucideIcon } from "lucide-react";
 import type { TopicIconKey } from "@/lib/topics";
 
 const ICONS: Record<TopicIconKey, LucideIcon> = {
@@ -16,6 +16,13 @@ const ICONS: Record<TopicIconKey, LucideIcon> = {
   mic: Mic,
   compass: Compass,
   store: Store,
+  volleyball: Volleyball,
+  tennis: TennisBall,
+  football: Football,
+  boxing: BoxingGlove,
+  mountain: Mountain,
+  waves: Waves,
+  footprints: Footprints,
 };
 
 export function TopicIcon({ icon, className }: { icon: TopicIconKey; className?: string }) {

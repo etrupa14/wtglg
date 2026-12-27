@@ -1,20 +1,22 @@
 import "server-only";
 import type { Metadata } from "next";
-import { placeCategoryName, type DestinationSummary } from "@/lib/data";
+import type { DestinationSummary } from "@/lib/data";
 import type { Landing } from "@/lib/seo/landing";
 import type { Place } from "@/lib/types";
-import { placeArea, placeWhere } from "@/lib/where";
+import { kindTopic } from "@/lib/topics";
+import { placeArea, placeKind, placeWhere, topicSubject } from "@/lib/where";
 
 const clip = (s: string, max = 160) => (s.length > max ? `${s.slice(0, max - 1).replace(/\s+\S*$/, "")}…` : s);
 
-/** "Yohannes Cafe, Buting, Pasig" (+ " — wtggrlg" from the layout). Description: ours, or one line in the voice. */
+/** "Yohannes Cafe, coffee shop in Buting, Pasig", or "Name, Buting, Pasig" when its tags don't say what it is (+ " — wtggrlg" from the layout). Description: ours, or one line in the voice. */
 export function placeMetadata(place: Place, destination: DestinationSummary): Metadata {
   const path = `/${destination.slug}/${place.slug}`;
-  const title = `${place.name}, ${placeWhere(place, destination.name)}`;
+  const kind = kindTopic(topicSubject(place))?.kind.toLowerCase();
+  const title = `${place.name}, ${kind ? `${kind} in ` : ""}${placeWhere(place, destination.name)}`;
   const area = placeArea(place);
   const description = clip(
     place.description.trim() ||
-      `${placeCategoryName(place)} around ${area ? `${area}, ${destination.name}` : destination.name}. ${place.tip?.trim() ? place.tip.trim() : "A spot we like, from people who live here."}`,
+      `${placeKind(place)} around ${area ? `${area}, ${destination.name}` : destination.name}. ${place.tip?.trim() ? place.tip.trim() : "A spot we like, from people who live here."}`,
   );
   // The share image is the generated card (opengraph-image.tsx), which uses a permitted cover photo when there is one.
   return {

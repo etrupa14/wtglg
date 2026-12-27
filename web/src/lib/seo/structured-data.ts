@@ -2,7 +2,7 @@
  * JSON-LD (schema.org) for place and landing pages. Pure: built from the public Place shape, absolute URLs only.
  * Images: only photos we hold rights to (Photo.permitted, see ./photo-rights); otherwise no image at all.
  */
-import { getTopic, matchesTopic } from "../topics";
+import { CAFE_TAGS, matchesTopic } from "../topics";
 import type { Photo, Place } from "../types";
 import { placeArea, topicSubject } from "../where";
 
@@ -16,7 +16,7 @@ export function businessType(place: Pick<Place, "category" | "labels">): string 
   const has = (...slugs: string[]) => slugs.some((s) => subject.tagSlugs.includes(s));
   switch (place.category) {
     case "food":
-      return matchesTopic(getTopic("cafes")!, { ...subject, tagSlugs: subject.tagSlugs.filter((t) => t !== "chain") }) ? "CafeOrCoffeeShop" : "Restaurant";
+      return matchesTopic({ rule: { categories: ["food"], anyTags: CAFE_TAGS } }, { ...subject, tagSlugs: subject.tagSlugs.filter((t) => t !== "chain") }) ? "CafeOrCoffeeShop" : "Restaurant";
     case "sports":
       return has("weights-gym-floor", "functional-training", "boxing-muay-thai", "climbing") ? "ExerciseGym" : "SportsActivityLocation";
     case "clothing":

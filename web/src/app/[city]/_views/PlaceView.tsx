@@ -7,11 +7,12 @@ import { PhotoView } from "@/components/PhotoView";
 import { PlaceActions } from "@/components/PlaceActions";
 import { SuggestEditLink } from "@/components/SuggestEditLink";
 import { toPlanItem } from "@/components/plan-item";
-import { placeCategoryName, type DestinationSummary } from "@/lib/data";
+import type { DestinationSummary } from "@/lib/data";
 import { breadcrumbJsonLd, placeJsonLd } from "@/lib/seo/structured-data";
 import { absoluteUrl } from "@/lib/site";
 import type { Photo, Place } from "@/lib/types";
-import { placeWhere } from "@/lib/where";
+import { kindTopic, tagTopics } from "@/lib/topics";
+import { placeKind, placeWhere, topicSubject } from "@/lib/where";
 import { WhatsNext } from "./WhatsNext";
 
 /** Shown when a place has no approved photo yet: one tinted tile with the category icon. */
@@ -19,6 +20,9 @@ const NO_PHOTO: Photo = { id: "no-photo", tone: "neutral", ratio: 0.75, caption:
 
 export function PlaceView({ place, destination }: { place: Place; destination: DestinationSummary }) {
   const url = absoluteUrl(`/${destination.slug}/${place.slug}`);
+  const subject = topicSubject(place);
+  const kind = kindTopic(subject);
+  const tagLinks = Object.fromEntries(Object.entries(tagTopics(subject)).map(([tag, topic]) => [tag, `/${destination.slug}/${topic}`]));
   const crumbs = [
     { name: destination.name, url: absoluteUrl(`/${destination.slug}`) },
     ...(place.neighbourhood ? [{ name: place.neighbourhood.name, url: absoluteUrl(`/${destination.slug}/${place.neighbourhood.slug}`) }] : []),
@@ -65,7 +69,7 @@ export function PlaceView({ place, destination }: { place: Place; destination: D
         <div className="place-text">
           <h1 className="place-title">{place.name}</h1>
           <p className="place-line">
-            {placeCategoryName(place)}
+            {kind ? <Link href={`/${destination.slug}/${kind.slug}`} className="place-line-link">{kind.kind}</Link> : placeKind(place)}
             <PriceMark labels={place.labels} />
             {" · "}
             {place.neighbourhood ? (
@@ -80,7 +84,7 @@ export function PlaceView({ place, destination }: { place: Place; destination: D
           {place.ownerVerifiedAt && <OwnerVerifiedBadge at={place.ownerVerifiedAt} />}
           {place.tags.includes("gem") && <p className="row-tag"><Gem aria-hidden />Hidden gem</p>}
           {place.tags.includes("community") && <p className="row-tag" style={{ color: "var(--blue)" }}><Users aria-hidden />Community pick</p>}
-          <PlaceTags labels={place.labels} />
+          <PlaceTags labels={place.labels} links={tagLinks} />
 
           <p className="place-desc">{place.description}</p>
 
