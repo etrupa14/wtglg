@@ -2,11 +2,15 @@
  * JSON-LD (schema.org) for place and landing pages. Pure: built from the public Place shape, absolute URLs only.
  * Images: only photos we hold rights to (Photo.permitted, see ./photo-rights); otherwise no image at all.
  */
+import { LEGAL } from "../legal";
+import { absoluteUrl } from "../site";
 import { CAFE_TAGS, matchesTopic } from "../topics";
 import type { Photo, Place } from "../types";
 import { placeArea, placeTagSlugs } from "../where";
 
 export type JsonLd = Record<string, unknown>;
+
+const SITE_LONG_NAME = "Where to go, get ready, let's go";
 
 type City = { name: string; slug: string; province: string };
 
@@ -57,6 +61,26 @@ export function placeJsonLd(place: Place, city: City, url: string): JsonLd {
     ...(place.website ? { sameAs: [place.website] } : {}),
     ...(place.labels.length ? { keywords: place.labels.map((l) => l.label).join(", ") } : {}),
   };
+}
+
+/** Who we are, for the home and About pages: the site's name, what it is short for, the logo and how to reach us. */
+export function siteJsonLd(): JsonLd[] {
+  const home = absoluteUrl("/");
+  const publisher = `${home}#organization`;
+  return [
+    { "@context": "https://schema.org", "@type": "WebSite", "@id": `${home}#website`, name: "wtggrlg", alternateName: SITE_LONG_NAME, url: home, inLanguage: "en", publisher: { "@id": publisher } },
+    {
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      "@id": publisher,
+      name: "wtggrlg",
+      alternateName: SITE_LONG_NAME,
+      url: home,
+      logo: absoluteUrl("/icons/icon-512.png"),
+      description: "A small list of good spots, kept by people who live around here.",
+      email: LEGAL.contactEmail,
+    },
+  ];
 }
 
 export function breadcrumbJsonLd(items: { name: string; url: string }[]): JsonLd {

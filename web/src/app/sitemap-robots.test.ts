@@ -27,9 +27,9 @@ describe("sitemap", () => {
       pages: [{ path: "/pasig/coffee", lastmod: "2026-12-22T00:00:00.000Z" }],
       places: [{ path: "/pasig/yohannes-cafe", lastmod: "2026-12-21T00:00:00.000Z" }],
     });
-    expect(map.map((e) => e.url)).toEqual(["https://wtggrlg.test/", "https://wtggrlg.test/pasig", "https://wtggrlg.test/pasig/coffee", "https://wtggrlg.test/pasig/yohannes-cafe"]);
+    expect(map.map((e) => e.url)).toEqual(["https://wtggrlg.test/", "https://wtggrlg.test/about", "https://wtggrlg.test/pasig", "https://wtggrlg.test/pasig/coffee", "https://wtggrlg.test/pasig/yohannes-cafe"]);
     expect(map[0].lastModified).toBe("2026-12-22T00:00:00.000Z");
-    expect(map[2].lastModified).toBe("2026-12-22T00:00:00.000Z");
+    expect(map[3].lastModified).toBe("2026-12-22T00:00:00.000Z");
     vi.unstubAllEnvs();
   });
 
