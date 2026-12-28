@@ -127,6 +127,13 @@
       "when": 1798306885830,
       "tag": "0017_guest_staff_link",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798488194982,
+      "tag": "0018_cities_outside_metro",
+      "breakpoints": true
     }
   ]
 }

@@ -11,6 +11,7 @@
 | M1 | Categories admin `/admin/categories` (configured alongside destinations) | ✅ Live |
 | M1 | PH reference seed: 12 destinations (7 active by default) via `npm run db:seed` (insert-only, production-safe) | Replaced 2026-12-26 |
 | _(owner decision 2026-12-26)_ | Reference seed = the 25 densest cities in Luzon and Visayas (PSA 2020 population / land area), all active, `sort_order` = density rank; Mindanao later | ✅ Live |
+| _(owner decision 2026-12-28)_ | San Rafael (Bulacan), San Fernando and Clark (Pampanga) added by migration `0018_cities_outside_metro`, insert-only, after the 25 | ✅ Built |
 | _(gap)_ | Changing a destination slug keeps old URLs working | ❌ Not implemented (old links break) |
 | _(no ticket)_ | Destination/category admin edits refresh public pages immediately (`revalidatePublicData`) | ✅ Live |
 | _(no ticket)_ | Reserved destination slugs (names of top-level routes and common static files) | ✅ Live (schema tests) |

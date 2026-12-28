@@ -41,6 +41,7 @@
 - [Roles](./roles.md) — who may create, edit, approve and merge
 - [Business rules](./business-rules.md) — lifecycle, validation, edge cases
 - [Place editor](./place-editor.md) — the staff add/edit form and tags: layout, states, keyboard, Facebook flag
+- [Sending drafts from outside the admin](./drafts-api.md) — `POST /api/drafts`, drafts only, behind a key
 - [Troubleshooting](./troubleshooting.md) — failure modes
 
 ## Related domains
